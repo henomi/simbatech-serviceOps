@@ -1,0 +1,6 @@
+{
+  "name": "Simbatech ServiceOps",
+  "description": "Multi-tenant field service management, dispatch scheduling, asset maintenance, SLA compliance, and customer portal platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
