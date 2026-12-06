@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#0B1F3A"/>
+  <circle cx="1080" cy="120" r="210" fill="#123B66" opacity="0.8"/>
+  <circle cx="1120" cy="560" r="260" fill="#12B5A6" opacity="0.12"/>
+  <rect x="84" y="84" width="72" height="72" rx="16" fill="#12B5A6"/>
+  <path d="M108 120l12-12 12 12-12 12-12-12zm24 0l12-12 12 12-12 12-12-12zm-12 24l12-12 12 12-12 12-12-12zm24 0l12-12 12 12-12 12-12-12z" fill="#FFFFFF"/>
+  <text x="180" y="132" fill="#FFFFFF" font-family="Inter, Arial, sans-serif" font-size="44" font-weight="700">Simbatech</text>
+  <text x="84" y="300" fill="#FFFFFF" font-family="Inter, Arial, sans-serif" font-size="76" font-weight="700">ServiceOps</text>
+  <text x="84" y="372" fill="#B9C8DA" font-family="Inter, Arial, sans-serif" font-size="34">Field service, dispatch and operations</text>
+  <rect x="84" y="440" width="420" height="3" rx="2" fill="#12B5A6"/>
+  <text x="84" y="505" fill="#FFFFFF" font-family="Inter, Arial, sans-serif" font-size="26" font-weight="600">Work orders  •  Assets  •  SLAs  •  Reports</text>
+</svg>
