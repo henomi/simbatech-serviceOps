@@ -9,11 +9,12 @@ import (
 	"github.com/henomi/simbatech-serviceOps.git/internal/domain"
 )
 
-// AuthMemoryRepository is an in-memory AuthRepository for unit tests and zero-DB local runs.
+// AuthMemoryRepository is an in-memory repository implementing both AuthRepository and TenantRepository.
 type AuthMemoryRepository struct {
 	mu          sync.RWMutex
 	companies   map[uuid.UUID]domain.Company
 	slugIndex   map[string]uuid.UUID
+	settings    map[uuid.UUID]domain.TenantSettings
 	users       map[uuid.UUID]domain.User
 	emailIndex  map[string]uuid.UUID
 	refresh     map[string]domain.RefreshToken
@@ -25,6 +26,7 @@ func NewAuthMemoryRepository() *AuthMemoryRepository {
 	return &AuthMemoryRepository{
 		companies:   make(map[uuid.UUID]domain.Company),
 		slugIndex:   make(map[string]uuid.UUID),
+		settings:    make(map[uuid.UUID]domain.TenantSettings),
 		users:       make(map[uuid.UUID]domain.User),
 		emailIndex:  make(map[string]uuid.UUID),
 		refresh:     make(map[string]domain.RefreshToken),
@@ -44,8 +46,12 @@ func (r *AuthMemoryRepository) RegisterCompanyAndAdmin(_ context.Context, compan
 		return domain.ErrEmailAlreadyExists
 	}
 
+	if company.Branches == nil {
+		company.Branches = []string{}
+	}
 	r.companies[company.ID] = company
 	r.slugIndex[company.Slug] = company.ID
+	r.settings[company.ID] = domain.DefaultTenantSettings(company, company.CreatedAt)
 	r.users[admin.ID] = admin
 	r.emailIndex[admin.Email] = admin.ID
 	return nil
@@ -74,6 +80,7 @@ func (r *AuthMemoryRepository) GetUserWithCompanyByID(_ context.Context, userID 
 	if !ok {
 		return domain.User{}, domain.Company{}, domain.ErrUserNotFound
 	}
+	c.SeatsUsed = r.countActiveSeatsLocked(c.ID)
 	return u, c, nil
 }
 

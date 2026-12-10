@@ -84,6 +84,12 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		writeError(w, http.StatusBadRequest, "same_password", "new password must differ from current password", nil)
 	case errors.Is(err, domain.ErrUserNotFound):
 		writeError(w, http.StatusNotFound, "user_not_found", "user not found", nil)
+	case errors.Is(err, domain.ErrTenantNotFound):
+		writeError(w, http.StatusNotFound, "tenant_not_found", "company not found", nil)
+	case errors.Is(err, domain.ErrTenantInactive):
+		writeError(w, http.StatusForbidden, "tenant_inactive", "company account is suspended or deactivated", nil)
+	case errors.Is(err, domain.ErrForbidden):
+		writeError(w, http.StatusForbidden, "forbidden", "you do not have permission to perform this action", nil)
 	default:
 		if logger != nil {
 			logger.Error("unhandled service error", "error", err)

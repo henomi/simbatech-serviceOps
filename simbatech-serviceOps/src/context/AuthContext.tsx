@@ -56,6 +56,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 function mapBackendUser(user: AuthResponse['user']): UserAccount {
   let role: RoleKey;
   switch (user.role) {
+    case 'super_admin':
+      role = 'super_admin';
+      break;
     case 'admin':
       role = 'org_owner';
       break;

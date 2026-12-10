@@ -1,4 +1,4 @@
-import React, {createContext, useContext, useState} from 'react';
+import React, {createContext, useContext, useEffect, useState} from 'react';
 import {
   AppNotification,
   Asset,
@@ -45,6 +45,19 @@ import {
   SEED_WORK_ORDERS,
 } from '../data/seedData';
 import {useAuth} from './AuthContext';
+import {
+  BackendTenant,
+  BackendTenantSettings,
+  getTenant,
+  getTenantSettings,
+  listTenants,
+  createTenant,
+  updateTenant,
+  updateTenantSettings,
+  updateTenantStatus,
+  CreateTenantInput,
+  UpdateTenantInput,
+} from '../api/tenants';
 
 export interface DispatchConflictCheck {
   hasConflict: boolean;
@@ -150,7 +163,9 @@ interface AppDataContextValue {
   inviteUser: (input: {fullName: string; email: string; phone: string; role: RoleKey}) => UserAccount;
   updateUserStatus: (userId: string, status: UserAccount['status']) => void;
   updateUserRole: (userId: string, role: RoleKey) => void;
-  updateOrganizationStatus: (orgId: string, status: OrgStatus, note?: string) => void;
+  createOrganization: (input: CreateTenantInput) => Promise<OrganizationTenant>;
+  updateOrganization: (orgId: string, input: UpdateTenantInput) => Promise<OrganizationTenant>;
+  updateOrganizationStatus: (orgId: string, status: OrgStatus, note?: string) => Promise<void>;
   registerNewOrganization: (input: {
     orgName: string;
     city: string;
@@ -159,7 +174,7 @@ interface AppDataContextValue {
     phone: string;
     email: string;
   }) => {org: OrganizationTenant; user: UserAccount};
-  updateOrgSettings: (next: OrgSettings) => void;
+  updateOrgSettings: (next: OrgSettings) => Promise<void>;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   recordAuditEvent: (
@@ -191,8 +206,58 @@ function toMinutes(hhmm: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
+function mapBackendTenant(tenant: BackendTenant): OrganizationTenant {
+  const statusMap: Record<BackendTenant['status'], OrgStatus> = {
+    active: 'Active',
+    pending: 'Pending',
+    suspended: 'Suspended',
+    deactivated: 'Deactivated',
+  };
+  const billingMap: Record<BackendTenant['billing_status'], OrganizationTenant['billingStatus']> = {
+    paid: 'Paid',
+    past_due: 'Past Due',
+    trial: 'Trial',
+  };
+  return {
+    id: tenant.id,
+    name: tenant.name,
+    domain: tenant.domain,
+    city: tenant.city,
+    industry: tenant.industry,
+    plan: tenant.plan,
+    monthlyFeeEtb: tenant.monthly_fee_etb,
+    seatsUsed: tenant.seats_used,
+    seatsTotal: tenant.seats_total,
+    status: statusMap[tenant.status],
+    billingStatus: billingMap[tenant.billing_status],
+    renewalDate: tenant.renewal_date ?? '',
+    ownerName: tenant.owner_name,
+    ownerEmail: tenant.owner_email,
+    ownerPhone: tenant.owner_phone,
+    branches: tenant.branches,
+    createdAt: tenant.created_at,
+  };
+}
+
+function mapBackendSettings(settings: BackendTenantSettings): OrgSettings {
+  return {
+    orgId: settings.company_id,
+    companyName: settings.company_name,
+    taxId: settings.tax_id,
+    primaryCity: settings.primary_city,
+    defaultCurrency: settings.default_currency,
+    timezone: settings.timezone,
+    workingHoursStart: settings.working_hours_start,
+    workingHoursEnd: settings.working_hours_end,
+    autoAssignBySkill: settings.auto_assign_by_skill,
+    requireCustomerSignOff: settings.require_customer_sign_off,
+    notifyOnSlaWarningMinutes: settings.notify_on_sla_warning_minutes,
+    twoFactorRequired: settings.two_factor_required,
+  };
+}
+
 export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
-  const {currentUser} = useAuth();
+  const {currentUser, accessToken, currentCompany} = useAuth();
 
   const [organizations, setOrganizations] = useState<OrganizationTenant[]>(SEED_ORGANIZATIONS);
   const [users, setUsers] = useState<UserAccount[]>(SEED_USERS);
@@ -211,6 +276,35 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(SEED_AUDIT_LOGS);
   const [integrations] = useState<PlatformIntegration[]>(SEED_INTEGRATIONS);
   const [orgSettings, setOrgSettings] = useState<OrgSettings>(SEED_ORG_SETTINGS);
+
+  useEffect(() => {
+    if (!accessToken) return;
+
+    let active = true;
+    const loadTenants = async () => {
+      try {
+        if (currentUser?.role === 'super_admin') {
+          const response = await listTenants(accessToken);
+          if (active) setOrganizations(response.tenants.map(mapBackendTenant));
+        } else if (currentCompany?.id) {
+          const [tenant, settings] = await Promise.all([
+            getTenant(accessToken, currentCompany.id),
+            getTenantSettings(accessToken, currentCompany.id),
+          ]);
+          if (active) {
+            setOrganizations([mapBackendTenant(tenant)]);
+            setOrgSettings(mapBackendSettings(settings));
+          }
+        }
+      } catch (error) {
+        console.error('Unable to load tenant data:', error);
+      }
+    };
+    void loadTenants();
+    return () => {
+      active = false;
+    };
+  }, [accessToken, currentCompany?.id, currentUser?.role]);
 
   const actorName = currentUser?.fullName ?? 'System';
   const actorRole = currentUser ? ROLE_METADATA[currentUser.role].label : 'System';
@@ -874,19 +968,56 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     }
   };
 
-  const updateOrganizationStatus: AppDataContextValue['updateOrganizationStatus'] = (orgId, status, note) => {
+  const createOrganization: AppDataContextValue['createOrganization'] = async (input) => {
+    if (!accessToken) throw new Error('A backend-authenticated session is required.');
+    const created = await createTenant(accessToken, input);
+    const mapped = mapBackendTenant(created);
+    setOrganizations((prev) => [mapped, ...prev]);
+    recordAuditEvent('CREATE_ORGANIZATION', 'Organization', mapped.id, '—', mapped.name);
+    return mapped;
+  };
+
+  const updateOrganization: AppDataContextValue['updateOrganization'] = async (orgId, input) => {
+    if (!accessToken) throw new Error('A backend-authenticated session is required.');
+    const updated = await updateTenant(accessToken, orgId, input);
+    const mapped = mapBackendTenant(updated);
+    setOrganizations((prev) => prev.map((org) => (org.id === orgId ? mapped : org)));
+    recordAuditEvent('UPDATE_ORGANIZATION', 'Organization', orgId, 'Updated', mapped.name);
+    return mapped;
+  };
+
+  const updateOrganizationStatus: AppDataContextValue['updateOrganizationStatus'] = async (orgId, status, note) => {
+    if (!accessToken) {
+      const existing = organizations.find((o) => o.id === orgId);
+      setOrganizations((prev) =>
+        prev.map((o) =>
+          o.id === orgId
+            ? {...o, status, billingStatus: status === 'Active' ? 'Paid' : o.billingStatus}
+            : o,
+        ),
+      );
+      if (existing) {
+        recordAuditEvent(
+          `${status.toUpperCase()}_ORGANIZATION`,
+          'Organization',
+          orgId,
+          existing.status,
+          note ? `${status} (${note})` : status,
+        );
+      }
+      return;
+    }
+
+    const statusMap: Record<OrgStatus, 'active' | 'pending' | 'suspended' | 'deactivated'> = {
+      Active: 'active',
+      Pending: 'pending',
+      Suspended: 'suspended',
+      Deactivated: 'deactivated',
+    };
+    const updated = await updateTenantStatus(accessToken, orgId, statusMap[status]);
+    const mapped = mapBackendTenant(updated);
     const existing = organizations.find((o) => o.id === orgId);
-    setOrganizations((prev) =>
-      prev.map((o) =>
-        o.id === orgId
-          ? {
-              ...o,
-              status,
-              billingStatus: status === 'Active' ? 'Paid' : o.billingStatus,
-            }
-          : o,
-      ),
-    );
+    setOrganizations((prev) => prev.map((o) => (o.id === orgId ? mapped : o)));
     if (existing) {
       recordAuditEvent(
         `${status.toUpperCase()}_ORGANIZATION`,
@@ -939,8 +1070,25 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     return {org, user};
   };
 
-  const updateOrgSettings: AppDataContextValue['updateOrgSettings'] = (next) => {
-    setOrgSettings(next);
+  const updateOrgSettings: AppDataContextValue['updateOrgSettings'] = async (next) => {
+    if (accessToken) {
+      const updated = await updateTenantSettings(accessToken, next.orgId, {
+        company_name: next.companyName,
+        tax_id: next.taxId,
+        primary_city: next.primaryCity,
+        default_currency: next.defaultCurrency,
+        timezone: next.timezone,
+        working_hours_start: next.workingHoursStart,
+        working_hours_end: next.workingHoursEnd,
+        auto_assign_by_skill: next.autoAssignBySkill,
+        require_customer_sign_off: next.requireCustomerSignOff,
+        notify_on_sla_warning_minutes: next.notifyOnSlaWarningMinutes,
+        two_factor_required: next.twoFactorRequired,
+      });
+      setOrgSettings(mapBackendSettings(updated));
+    } else {
+      setOrgSettings(next);
+    }
     recordAuditEvent('UPDATE_ORG_SETTINGS', 'OrgSettings', next.orgId, 'Updated', 'Configuration saved');
   };
 
@@ -996,6 +1144,8 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
         inviteUser,
         updateUserStatus,
         updateUserRole,
+        createOrganization,
+        updateOrganization,
         updateOrganizationStatus,
         registerNewOrganization,
         updateOrgSettings,

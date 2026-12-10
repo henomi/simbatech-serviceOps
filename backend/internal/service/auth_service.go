@@ -164,11 +164,19 @@ func (s *AuthService) Register(ctx context.Context, req domain.RegisterRequest, 
 
 	now := s.now().UTC()
 	company := domain.Company{
-		ID:        uuid.New(),
-		Name:      companyName,
-		Slug:      slug,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:            uuid.New(),
+		Name:          companyName,
+		Slug:          slug,
+		Plan:          domain.PlanStarter,
+		SeatsUsed:     1,
+		SeatsTotal:    10,
+		Status:        domain.TenantStatusActive,
+		BillingStatus: domain.BillingStatusTrial,
+		OwnerName:     firstName + " " + lastName,
+		OwnerEmail:    email,
+		Branches:      []string{},
+		CreatedAt:     now,
+		UpdatedAt:     now,
 	}
 	admin := domain.User{
 		ID:           uuid.New(),
@@ -234,6 +242,9 @@ func (s *AuthService) Login(ctx context.Context, req domain.LoginRequest, meta S
 	if err != nil {
 		return domain.AuthResponse{}, err
 	}
+	if company.Status != "" && company.Status != domain.TenantStatusActive {
+		return domain.AuthResponse{}, domain.ErrTenantInactive
+	}
 
 	now := s.now().UTC()
 	tokens, err := s.issueSession(ctx, user, meta, now)
@@ -290,6 +301,9 @@ func (s *AuthService) Refresh(ctx context.Context, rawRefreshToken string, meta 
 	if !user.IsActive {
 		return domain.AuthResponse{}, domain.ErrUserInactive
 	}
+	if company.Status != "" && company.Status != domain.TenantStatusActive {
+		return domain.AuthResponse{}, domain.ErrTenantInactive
+	}
 
 	newRawRefresh, newHash, err := generateOpaqueToken()
 	if err != nil {
@@ -337,6 +351,9 @@ func (s *AuthService) Me(ctx context.Context, userID uuid.UUID) (domain.MeRespon
 	}
 	if !user.IsActive {
 		return domain.MeResponse{}, domain.ErrUserInactive
+	}
+	if company.Status != "" && company.Status != domain.TenantStatusActive {
+		return domain.MeResponse{}, domain.ErrTenantInactive
 	}
 	return domain.MeResponse{
 		User:    user,

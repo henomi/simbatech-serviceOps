@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	RoleSuperAdmin = "super_admin"
 	RoleAdmin      = "admin"
 	RoleManager    = "manager"
 	RoleTechnician = "technician"
@@ -43,11 +44,25 @@ func (e *ValidationError) Unwrap() error {
 }
 
 type Company struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	Slug      string    `json:"slug"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID            uuid.UUID  `json:"id"`
+	Name          string     `json:"name"`
+	Slug          string     `json:"slug"`
+	Domain        string     `json:"domain"`
+	City          string     `json:"city"`
+	Industry      string     `json:"industry"`
+	Plan          string     `json:"plan"`
+	MonthlyFeeEtb int64      `json:"monthly_fee_etb"`
+	SeatsUsed     int        `json:"seats_used"`
+	SeatsTotal    int        `json:"seats_total"`
+	Status        string     `json:"status"`
+	BillingStatus string     `json:"billing_status"`
+	RenewalDate   *time.Time `json:"renewal_date,omitempty"`
+	OwnerName     string     `json:"owner_name"`
+	OwnerEmail    string     `json:"owner_email"`
+	OwnerPhone    string     `json:"owner_phone"`
+	Branches      []string   `json:"branches"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 type User struct {

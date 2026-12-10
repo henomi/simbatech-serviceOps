@@ -12,6 +12,22 @@ export interface BackendCompany {
   id: string;
   name: string;
   slug: string;
+  domain: string;
+  city: string;
+  industry: string;
+  plan: 'Starter' | 'Growth' | 'Enterprise';
+  monthly_fee_etb: number;
+  seats_used: number;
+  seats_total: number;
+  status: 'active' | 'pending' | 'suspended' | 'deactivated';
+  billing_status: 'paid' | 'past_due' | 'trial';
+  renewal_date?: string;
+  owner_name: string;
+  owner_email: string;
+  owner_phone: string;
+  branches: string[];
+  created_at: string;
+  updated_at: string;
 }
 
 export interface AuthResponse {

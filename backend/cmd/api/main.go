@@ -33,8 +33,9 @@ func main() {
 	defer stop()
 
 	var (
-		authRepo repository.AuthRepository
-		dbPinger handler.DBPinger
+		authRepo   repository.AuthRepository
+		tenantRepo repository.TenantRepository
+		dbPinger   handler.DBPinger
 	)
 
 	if cfg.DatabaseURL != "" {
@@ -51,6 +52,7 @@ func main() {
 		}
 
 		authRepo = postgres.NewAuthPostgresRepository(pool)
+		tenantRepo = postgres.NewTenantPostgresRepository(pool)
 		dbPinger = pool
 		logger.Info("connected to PostgreSQL and applied migrations")
 	} else {
@@ -58,7 +60,9 @@ func main() {
 			logger.Error("DATABASE_URL or DB_HOST is required in production")
 			os.Exit(1)
 		}
-		authRepo = memory.NewAuthMemoryRepository()
+		memRepo := memory.NewAuthMemoryRepository()
+		authRepo = memRepo
+		tenantRepo = memRepo
 		logger.Warn("DATABASE_URL not set; using in-memory repository (non-persistent, development only)")
 	}
 
@@ -73,10 +77,13 @@ func main() {
 		},
 	)
 
+	tenantSvc := service.NewTenantService(tenantRepo)
+
 	authHandler := handler.NewAuthHandler(authSvc, logger, cfg.RefreshTokenTTL, cfg.CookieSecure)
+	tenantHandler := handler.NewTenantHandler(tenantSvc, logger)
 	healthHandler := handler.NewHealthHandler(dbPinger)
 
-	router := server.NewRouter(authSvc, authHandler, healthHandler, cfg.CORSOrigins, logger)
+	router := server.NewRouter(authSvc, authHandler, tenantHandler, healthHandler, cfg.CORSOrigins, logger)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

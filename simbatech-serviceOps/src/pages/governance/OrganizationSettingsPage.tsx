@@ -17,12 +17,18 @@ export const OrganizationSettingsPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateOrgSettings(form);
-    setCurrency(form.defaultCurrency);
-    setSaved(true);
+    setSettingsError('');
+    try {
+      await updateOrgSettings(form);
+      setCurrency(form.defaultCurrency);
+      setSaved(true);
+    } catch (error) {
+      setSettingsError(error instanceof Error ? error.message : 'Unable to save organization settings.');
+    }
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -57,6 +63,12 @@ export const OrganizationSettingsPage: React.FC = () => {
         <div className="p-3.5 rounded-sm bg-success-container text-on-success-container text-body-sm flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4" />
           Organization settings saved and logged in the security audit trail.
+        </div>
+      ) : null}
+
+      {settingsError ? (
+        <div className="p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+          {settingsError}
         </div>
       ) : null}
 

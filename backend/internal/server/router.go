@@ -9,10 +9,11 @@ import (
 	"github.com/henomi/simbatech-serviceOps.git/internal/service"
 )
 
-// NewRouter wires health and /api/v1/auth routes with middleware.
+// NewRouter wires health, /api/v1/auth, and /api/v1/tenants routes with middleware.
 func NewRouter(
 	authSvc *service.AuthService,
 	authHandler *handler.AuthHandler,
+	tenantHandler *handler.TenantHandler,
 	healthHandler *handler.HealthHandler,
 	corsOrigins []string,
 	logger *slog.Logger,
@@ -32,6 +33,14 @@ func NewRouter(
 	mux.HandleFunc("POST /api/v1/auth/forgot-password", authHandler.ForgotPassword)
 	mux.HandleFunc("POST /api/v1/auth/reset-password", authHandler.ResetPassword)
 	mux.Handle("POST /api/v1/auth/change-password", authenticate(http.HandlerFunc(authHandler.ChangePassword)))
+
+	mux.Handle("POST /api/v1/tenants", authenticate(http.HandlerFunc(tenantHandler.CreateTenant)))
+	mux.Handle("GET /api/v1/tenants", authenticate(http.HandlerFunc(tenantHandler.ListTenants)))
+	mux.Handle("GET /api/v1/tenants/{tenantId}", authenticate(http.HandlerFunc(tenantHandler.GetTenant)))
+	mux.Handle("PATCH /api/v1/tenants/{tenantId}", authenticate(http.HandlerFunc(tenantHandler.UpdateTenant)))
+	mux.Handle("PATCH /api/v1/tenants/{tenantId}/status", authenticate(http.HandlerFunc(tenantHandler.UpdateTenantStatus)))
+	mux.Handle("GET /api/v1/tenants/{tenantId}/settings", authenticate(http.HandlerFunc(tenantHandler.GetTenantSettings)))
+	mux.Handle("PUT /api/v1/tenants/{tenantId}/settings", authenticate(http.HandlerFunc(tenantHandler.UpdateTenantSettings)))
 
 	var root http.Handler = mux
 	root = middleware.CORS(corsOrigins)(root)

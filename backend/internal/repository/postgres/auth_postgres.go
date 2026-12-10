@@ -29,11 +29,44 @@ func (r *AuthPostgresRepository) RegisterCompanyAndAdmin(ctx context.Context, co
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	branches := company.Branches
+	if branches == nil {
+		branches = []string{}
+	}
+
 	const insertCompany = `
-		INSERT INTO companies (id, name, slug, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5)`
-	if _, err := tx.Exec(ctx, insertCompany, company.ID, company.Name, company.Slug, company.CreatedAt, company.UpdatedAt); err != nil {
+		INSERT INTO companies (
+			id, name, slug, domain, city, industry, plan, monthly_fee_etb,
+			seats_total, status, billing_status, renewal_date,
+			owner_name, owner_email, owner_phone, branches, created_at, updated_at
+		)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`
+	if _, err := tx.Exec(
+		ctx,
+		insertCompany,
+		company.ID, company.Name, company.Slug, company.Domain, company.City, company.Industry,
+		company.Plan, company.MonthlyFeeEtb, company.SeatsTotal, company.Status,
+		company.BillingStatus, company.RenewalDate, company.OwnerName, company.OwnerEmail,
+		company.OwnerPhone, branches, company.CreatedAt, company.UpdatedAt,
+	); err != nil {
 		return mapUniqueViolation(err)
+	}
+
+	settings := domain.DefaultTenantSettings(company, company.CreatedAt)
+	const insertSettings = `
+		INSERT INTO company_settings (
+			company_id, tax_id, primary_city, default_currency, timezone,
+			working_hours_start, working_hours_end, auto_assign_by_skill,
+			require_customer_sign_off, notify_on_sla_warning_minutes, two_factor_required, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`
+	if _, err := tx.Exec(
+		ctx,
+		insertSettings,
+		settings.CompanyID, settings.TaxID, settings.PrimaryCity, settings.DefaultCurrency, settings.Timezone,
+		settings.WorkingHoursStart, settings.WorkingHoursEnd, settings.AutoAssignBySkill,
+		settings.RequireCustomerSignOff, settings.NotifyOnSlaWarningMinutes, settings.TwoFactorRequired, settings.UpdatedAt,
+	); err != nil {
+		return fmt.Errorf("insert default company settings: %w", err)
 	}
 
 	const insertUser = `
@@ -82,19 +115,24 @@ func (r *AuthPostgresRepository) GetUserByEmail(ctx context.Context, email strin
 }
 
 func (r *AuthPostgresRepository) GetUserWithCompanyByID(ctx context.Context, userID uuid.UUID) (domain.User, domain.Company, error) {
-	const query = `
+	query := fmt.Sprintf(`
 		SELECT
 			u.id, u.company_id, u.email, u.password_hash, u.first_name, u.last_name, u.role, u.is_active, u.created_at, u.updated_at,
-			c.id, c.name, c.slug, c.created_at, c.updated_at
+			%s
 		FROM users u
 		JOIN companies c ON c.id = u.company_id
-		WHERE u.id = $1`
+		WHERE u.id = $1`, companySelectColumns)
 	var u domain.User
 	var c domain.Company
 	err := r.pool.QueryRow(ctx, query, userID).Scan(
 		&u.ID, &u.CompanyID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.Role, &u.IsActive, &u.CreatedAt, &u.UpdatedAt,
-		&c.ID, &c.Name, &c.Slug, &c.CreatedAt, &c.UpdatedAt,
+		&c.ID, &c.Name, &c.Slug, &c.Domain, &c.City, &c.Industry, &c.Plan, &c.MonthlyFeeEtb,
+		&c.SeatsUsed, &c.SeatsTotal, &c.Status, &c.BillingStatus, &c.RenewalDate,
+		&c.OwnerName, &c.OwnerEmail, &c.OwnerPhone, &c.Branches, &c.CreatedAt, &c.UpdatedAt,
 	)
+	if c.Branches == nil {
+		c.Branches = []string{}
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, domain.Company{}, domain.ErrUserNotFound
 	}

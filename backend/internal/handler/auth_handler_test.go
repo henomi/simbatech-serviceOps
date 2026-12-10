@@ -46,9 +46,12 @@ func setupTestServer() (http.Handler, *testNotifier) {
 		BcryptCost:      bcrypt.MinCost,
 	})
 
+	tenantSvc := service.NewTenantService(repo)
+
 	authHandler := handler.NewAuthHandler(authSvc, logger, 24*time.Hour, false)
+	tenantHandler := handler.NewTenantHandler(tenantSvc, logger)
 	healthHandler := handler.NewHealthHandler(nil)
-	router := server.NewRouter(authSvc, authHandler, healthHandler, []string{"http://localhost:5173"}, logger)
+	router := server.NewRouter(authSvc, authHandler, tenantHandler, healthHandler, []string{"http://localhost:5173"}, logger)
 	return router, notifier
 }
 
