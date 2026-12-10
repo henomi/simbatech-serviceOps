@@ -65,21 +65,27 @@ const AuthThemeCorner: React.FC = () => {
 export const SignInPage: React.FC = () => {
   const {signInWithCredentials, signInAsRole} = useAuth();
   const {navigate, query} = useRouter();
-  const [email, setEmail] = useState('abebe.tadesse@simbatech.et');
-  const [password, setPassword] = useState('Simbatech@2026');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const notice =
+    query.get('passwordChanged') === '1' ? 'Password changed. Sign in with your new password.' : '';
 
   const redirectTo = query.get('redirect');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const result = signInWithCredentials(email, password);
-    if (!result.ok || !result.user) {
-      setError(result.error ?? 'Authentication failed.');
-      return;
+    setIsSubmitting(true);
+    try {
+      const user = await signInWithCredentials(email, password);
+      navigate(redirectTo || ROLE_METADATA[user.role].defaultRoute, {replace: true});
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Authentication failed.');
+    } finally {
+      setIsSubmitting(false);
     }
-    navigate(redirectTo || ROLE_METADATA[result.user.role].defaultRoute, {replace: true});
   };
 
   const handleQuickRole = (rk: RoleKey) => {
@@ -101,9 +107,15 @@ export const SignInPage: React.FC = () => {
             <div>
               <h2 className="font-headline text-headline-md text-on-surface">Sign In</h2>
               <p className="text-body-sm text-on-surface-muted mt-1">
-                Enter your workspace credentials or choose a role profile below to explore RBAC boundaries.
+                Sign in with an account registered in this workspace.
               </p>
             </div>
+
+            {notice ? (
+              <div className="px-3.5 py-2.5 rounded-sm bg-success-container text-on-success-container text-body-sm">
+                {notice}
+              </div>
+            ) : null}
 
             {error ? (
               <div className="px-3.5 py-2.5 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
@@ -146,8 +158,13 @@ export const SignInPage: React.FC = () => {
                 </div>
               </label>
 
-              <Button type="submit" variant="primary" className="w-full justify-center py-2.5">
-                Sign In to Workspace
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={isSubmitting}
+                className="w-full justify-center py-2.5"
+              >
+                {isSubmitting ? 'Signing in...' : 'Sign In to Workspace'}
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Button>
             </form>
@@ -162,12 +179,11 @@ export const SignInPage: React.FC = () => {
             </div>
           </div>
 
-          {/* 7-Role Quick Access Switcher */}
           <section className="bg-surface-card border border-outline rounded-md p-5 shadow-xs flex flex-col gap-3">
             <div>
-              <h3 className="font-title text-title-md text-on-surface">Instant Role Sign-In (7 SRS Roles)</h3>
+              <h3 className="font-title text-title-md text-on-surface">Local Role Preview</h3>
               <p className="text-body-sm text-on-surface-muted">
-                Test isolated routing, authorization middleware, and role-tailored views directly.
+                These seeded demo roles bypass backend sign-in and only preview the frontend.
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, {lazy, Suspense} from 'react';
+import React, {lazy, Suspense, useEffect, useState} from 'react';
 import {ThemeProvider} from './context/ThemeContext';
-import {AuthProvider} from './context/AuthContext';
+import {AuthProvider, useAuth} from './context/AuthContext';
 import {AppDataProvider} from './context/AppDataContext';
 import {RouterProvider, useRouter} from './context/RouterContext';
 import {SeoHead} from './components/common/SeoHead';
@@ -157,6 +157,11 @@ function renderRouteComponent(routeId: string): React.ReactNode {
 
 const AppRouterOutlet: React.FC = () => {
   const {evaluation, pathname} = useRouter();
+  const {isAuthLoading} = useAuth();
+
+  if (isAuthLoading) {
+    return <RouteSuspenseFallback />;
+  }
 
   if (evaluation.status === 'redirect') {
     return <RouteSuspenseFallback />;
@@ -193,6 +198,44 @@ const AppRouterOutlet: React.FC = () => {
 };
 
 export default function App() {
+  const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'unavailable'>(
+    'checking',
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const checkBackend = async () => {
+      try {
+        const response = await fetch('/api/health', {signal: controller.signal});
+        if (!response.ok) {
+          throw new Error(`Health check failed with HTTP ${response.status}`);
+        }
+
+        const data: unknown = await response.json();
+        if (
+          typeof data !== 'object' ||
+          data === null ||
+          !('status' in data) ||
+          data.status !== 'ok'
+        ) {
+          throw new Error('Backend health check returned an unexpected response');
+        }
+
+        setBackendStatus('connected');
+      } catch (error) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        console.error('Backend health check failed:', error);
+        setBackendStatus('unavailable');
+      }
+    };
+
+    void checkBackend();
+    return () => controller.abort();
+  }, []);
+
   return (
     <ErrorBoundary>
       <ThemeProvider>
@@ -200,6 +243,13 @@ export default function App() {
           <AppDataProvider>
             <RouterProvider>
               <SeoHead />
+              <div
+                role="status"
+                aria-live="polite"
+                className="fixed bottom-4 right-4 z-50 rounded-sm border border-outline bg-surface-card px-3 py-2 text-label-sm text-on-surface shadow-sm"
+              >
+                Backend: {backendStatus}
+              </div>
               <AppRouterOutlet />
             </RouterProvider>
           </AppDataProvider>

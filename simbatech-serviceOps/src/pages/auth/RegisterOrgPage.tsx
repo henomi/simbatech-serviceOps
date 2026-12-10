@@ -1,14 +1,12 @@
 import React, {useState} from 'react';
 import {Layers, Moon, Sun} from 'lucide-react';
 import {useAuth} from '../../context/AuthContext';
-import {useAppData} from '../../context/AppDataContext';
 import {useRouter, Link} from '../../context/RouterContext';
 import {useTheme} from '../../context/ThemeContext';
 import {Button} from '../../components/ui/Primitives';
 
 export const RegisterOrgPage: React.FC = () => {
-  const {registerNewOrganization} = useAppData();
-  const {setSessionUser, setCurrency} = useAuth();
+  const {registerOrganization, setCurrency} = useAuth();
   const {navigate} = useRouter();
   const {theme, toggleTheme} = useTheme();
 
@@ -19,20 +17,34 @@ export const RegisterOrgPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const {user} = registerNewOrganization({
-      orgName,
-      city,
-      defaultCurrency,
-      ownerName,
-      phone,
-      email,
-    });
-    setCurrency(defaultCurrency);
-    setSessionUser(user);
-    navigate('/dashboard', {replace: true});
+    setError('');
+    const [firstName, ...lastNameParts] = ownerName.trim().split(/\s+/);
+    if (!firstName || lastNameParts.length === 0) {
+      setError('Enter the owner’s first and last name.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await registerOrganization({
+        companyName: orgName.trim(),
+        firstName,
+        lastName: lastNameParts.join(' '),
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      setCurrency(defaultCurrency);
+      navigate('/dashboard', {replace: true});
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Organization registration failed.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -80,6 +92,12 @@ export const RegisterOrgPage: React.FC = () => {
               Create your organization workspace and Organization Owner account.
             </p>
           </div>
+
+          {error ? (
+            <div className="px-3.5 py-2.5 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+              {error}
+            </div>
+          ) : null}
 
           <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="flex flex-col gap-1.5 sm:col-span-2">
@@ -166,8 +184,13 @@ export const RegisterOrgPage: React.FC = () => {
               />
             </label>
 
-            <Button type="submit" variant="primary" className="sm:col-span-2 w-full justify-center py-2.5">
-              Create Organization Account
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={isSubmitting}
+              className="sm:col-span-2 w-full justify-center py-2.5"
+            >
+              {isSubmitting ? 'Creating account...' : 'Create Organization Account'}
             </Button>
           </form>
 

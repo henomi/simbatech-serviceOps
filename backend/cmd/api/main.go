@@ -1,0 +1,109 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/henomi/simbatech-serviceOps.git/internal/config"
+	"github.com/henomi/simbatech-serviceOps.git/internal/database"
+	"github.com/henomi/simbatech-serviceOps.git/internal/handler"
+	"github.com/henomi/simbatech-serviceOps.git/internal/repository"
+	"github.com/henomi/simbatech-serviceOps.git/internal/repository/memory"
+	"github.com/henomi/simbatech-serviceOps.git/internal/repository/postgres"
+	"github.com/henomi/simbatech-serviceOps.git/internal/server"
+	"github.com/henomi/simbatech-serviceOps.git/internal/service"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	cfg, err := config.Load()
+	if err != nil {
+		logger.Error("failed to load configuration", "error", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	var (
+		authRepo repository.AuthRepository
+		dbPinger handler.DBPinger
+	)
+
+	if cfg.DatabaseURL != "" {
+		pool, err := database.Connect(ctx, cfg.DatabaseURL)
+		if err != nil {
+			logger.Error("failed to connect to PostgreSQL", "error", err)
+			os.Exit(1)
+		}
+		defer pool.Close()
+
+		if err := database.Migrate(ctx, pool); err != nil {
+			logger.Error("failed to run database migrations", "error", err)
+			os.Exit(1)
+		}
+
+		authRepo = postgres.NewAuthPostgresRepository(pool)
+		dbPinger = pool
+		logger.Info("connected to PostgreSQL and applied migrations")
+	} else {
+		if cfg.Env == "production" {
+			logger.Error("DATABASE_URL or DB_HOST is required in production")
+			os.Exit(1)
+		}
+		authRepo = memory.NewAuthMemoryRepository()
+		logger.Warn("DATABASE_URL not set; using in-memory repository (non-persistent, development only)")
+	}
+
+	authSvc := service.NewAuthService(
+		authRepo,
+		service.LogResetNotifier{Logger: logger},
+		service.AuthConfig{
+			JWTSecret:       cfg.JWTSecret,
+			AccessTokenTTL:  cfg.AccessTokenTTL,
+			RefreshTokenTTL: cfg.RefreshTokenTTL,
+			ResetTokenTTL:   cfg.ResetTokenTTL,
+		},
+	)
+
+	authHandler := handler.NewAuthHandler(authSvc, logger, cfg.RefreshTokenTTL, cfg.CookieSecure)
+	healthHandler := handler.NewHealthHandler(dbPinger)
+
+	router := server.NewRouter(authSvc, authHandler, healthHandler, cfg.CORSOrigins, logger)
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go func() {
+		logger.Info("starting HTTP server", "port", cfg.Port, "env", cfg.Env)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("HTTP server error", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	<-ctx.Done()
+	logger.Info("shutting down HTTP server")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("graceful shutdown failed", "error", err)
+		os.Exit(1)
+	}
+	logger.Info("HTTP server stopped")
+}

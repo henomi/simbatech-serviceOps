@@ -3,10 +3,27 @@ import {CheckCircle2, Layers} from 'lucide-react';
 import {Link, useRouter} from '../../context/RouterContext';
 import {useAuth} from '../../context/AuthContext';
 import {Button} from '../../components/ui/Primitives';
+import {forgotPassword, resetPassword} from '../../api/auth';
 
 export const ForgotPasswordPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setIsSubmitting(true);
+    try {
+      await forgotPassword(email.trim().toLowerCase());
+      setSent(true);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Password recovery request failed.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-surface flex items-center justify-center p-6">
@@ -27,20 +44,20 @@ export const ForgotPasswordPage: React.FC = () => {
           <div className="p-3.5 rounded-sm bg-success-container text-on-success-container text-body-sm flex items-start gap-2.5">
             <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
             <span>
-              Recovery instructions dispatched to <strong>{email}</strong>.{' '}
+              If an account exists for <strong>{email}</strong>, a reset token was generated. In local
+              development, check the backend container logs for the token.{' '}
               <Link to="/reset-password" className="underline font-medium">
                 Proceed to Reset Password
               </Link>
             </span>
           </div>
         ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSent(true);
-            }}
-            className="flex flex-col gap-4"
-          >
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            {error ? (
+              <div className="p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+                {error}
+              </div>
+            ) : null}
             <label className="flex flex-col gap-1.5">
               <span className="text-label-md text-on-surface">Work Email *</span>
               <input
@@ -52,8 +69,13 @@ export const ForgotPasswordPage: React.FC = () => {
                 className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface focus:border-secondary focus:outline-none"
               />
             </label>
-            <Button type="submit" variant="primary" className="w-full justify-center">
-              Send Reset Link
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={isSubmitting}
+              className="w-full justify-center"
+            >
+              {isSubmitting ? 'Requesting token...' : 'Send Reset Link'}
             </Button>
           </form>
         )}
@@ -71,14 +93,20 @@ export const ForgotPasswordPage: React.FC = () => {
 };
 
 export const ResetPasswordPage: React.FC = () => {
-  const {navigate} = useRouter();
+  const {navigate, query} = useRouter();
+  const [token, setToken] = useState(() => query.get('token') ?? '');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!token.trim()) {
+      setError('Enter the reset token from the backend logs or recovery link.');
+      return;
+    }
     if (password.length < 8) {
       setError('Password must be at least 8 characters.');
       return;
@@ -88,7 +116,15 @@ export const ResetPasswordPage: React.FC = () => {
       return;
     }
     setError('');
-    setDone(true);
+    setIsSubmitting(true);
+    try {
+      await resetPassword(token.trim(), password);
+      setDone(true);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Password reset failed.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -115,6 +151,16 @@ export const ResetPasswordPage: React.FC = () => {
         ) : (
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <label className="flex flex-col gap-1.5">
+              <span className="text-label-md text-on-surface">Reset Token *</span>
+              <input
+                type="text"
+                required
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface focus:border-secondary focus:outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
               <span className="text-label-md text-on-surface">New Password *</span>
               <input
                 type="password"
@@ -134,8 +180,13 @@ export const ResetPasswordPage: React.FC = () => {
                 className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface focus:border-secondary focus:outline-none"
               />
             </label>
-            <Button type="submit" variant="primary" className="w-full justify-center">
-              Update Password
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={isSubmitting}
+              className="w-full justify-center"
+            >
+              {isSubmitting ? 'Updating password...' : 'Update Password'}
             </Button>
           </form>
         )}

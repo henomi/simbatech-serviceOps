@@ -63,6 +63,7 @@ const ALL_ROLE_KEYS: RoleKey[] = [
 export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
   const {
     currentUser,
+    currentCompany,
     currency,
     setCurrency,
     activeBranch,
@@ -374,7 +375,12 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
           <div className="px-3 py-3 border-t border-brand-container shrink-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-label-md text-on-brand-container truncate">
-                {isSuperAdmin ? 'SaaS Control Plane' : isCustomer ? 'Awash Bank S.C.' : 'Simbatech Trading PLC'}
+                {currentCompany?.name ??
+                  (isSuperAdmin
+                    ? 'SaaS Control Plane'
+                    : isCustomer
+                      ? 'Awash Bank S.C.'
+                      : 'Simbatech Trading PLC')}
               </span>
               <span className="px-1.5 py-0.5 rounded-xs bg-accent text-on-accent text-label-sm font-label shrink-0">
                 {isSuperAdmin ? 'Isolated' : isCustomer ? 'Portal' : 'MVP'}
@@ -559,7 +565,9 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
                       type="button"
                       onClick={() => {
                         setProfileMenuOpen(false);
-                        signOut();
+                        void signOut().catch((error: unknown) => {
+                          console.error('Backend sign out failed:', error);
+                        });
                         navigate('/sign-in');
                       }}
                       className="w-full flex items-center gap-2 px-2.5 py-2 rounded-sm text-body-sm text-danger hover:bg-danger-container/40 transition-colors"

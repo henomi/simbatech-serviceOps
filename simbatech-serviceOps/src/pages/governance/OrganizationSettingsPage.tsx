@@ -1,21 +1,47 @@
 import React, {useState} from 'react';
 import {CheckCircle2, Save} from 'lucide-react';
 import {useAuth} from '../../context/AuthContext';
+import {useRouter} from '../../context/RouterContext';
 import {useAppData} from '../../context/AppDataContext';
 import {Button, Card} from '../../components/ui/Primitives';
 
 export const OrganizationSettingsPage: React.FC = () => {
-  const {setCurrency} = useAuth();
+  const {accessToken, changePassword, setCurrency} = useAuth();
+  const {navigate} = useRouter();
   const {orgSettings, updateOrgSettings} = useAppData();
 
   const [form, setForm] = useState(orgSettings);
   const [saved, setSaved] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     updateOrgSettings(form);
     setCurrency(form.defaultCurrency);
     setSaved(true);
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError('');
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      await changePassword(currentPassword, newPassword);
+      navigate('/sign-in?passwordChanged=1', {replace: true});
+    } catch (error) {
+      setPasswordError(error instanceof Error ? error.message : 'Password change failed.');
+    } finally {
+      setIsChangingPassword(false);
+    }
   };
 
   return (
@@ -138,6 +164,71 @@ export const OrganizationSettingsPage: React.FC = () => {
           </div>
         </Card>
       </form>
+
+      <Card className="p-5 flex flex-col gap-4">
+        <div>
+          <h2 className="font-headline text-headline-sm text-on-surface">Change Password</h2>
+          <p className="text-body-sm text-on-surface-muted mt-1">
+            Updating your password revokes existing sessions and signs you out.
+          </p>
+        </div>
+        {passwordError ? (
+          <div className="p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+            {passwordError}
+          </div>
+        ) : null}
+        {!accessToken ? (
+          <p className="text-body-sm text-on-surface-muted">
+            Sign in with a backend account to change its password.
+          </p>
+        ) : null}
+        <form onSubmit={handleChangePassword} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-label-md text-on-surface">Current Password</span>
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-label-md text-on-surface">New Password</span>
+            <input
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-label-md text-on-surface">Confirm New Password</span>
+            <input
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface"
+            />
+          </label>
+          <div className="md:col-span-3 flex justify-end">
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!accessToken || isChangingPassword}
+            >
+              {isChangingPassword ? 'Changing password...' : 'Change Password'}
+            </Button>
+          </div>
+        </form>
+      </Card>
     </div>
   );
 };
