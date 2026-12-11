@@ -154,6 +154,131 @@ func (r *AuthPostgresRepository) UpdateUserPassword(ctx context.Context, userID 
 	return nil
 }
 
+func (r *AuthPostgresRepository) CreateUser(ctx context.Context, user domain.User) error {
+	const query = `
+		INSERT INTO users (id, company_id, email, password_hash, first_name, last_name, role, is_active, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`
+	_, err := r.pool.Exec(ctx, query,
+		user.ID, user.CompanyID, user.Email, user.PasswordHash, user.FirstName, user.LastName,
+		user.Role, user.IsActive, user.CreatedAt, user.UpdatedAt)
+	if err != nil {
+		return mapUniqueViolation(err)
+	}
+	return nil
+}
+
+func (r *AuthPostgresRepository) ListUsers(ctx context.Context, filter domain.UserFilter) ([]domain.User, int, error) {
+	conditions := make([]string, 0)
+	args := make([]any, 0)
+	if filter.CompanyID != nil {
+		args = append(args, *filter.CompanyID)
+		conditions = append(conditions, fmt.Sprintf("company_id = $%d", len(args)))
+	}
+	if filter.Role != "" {
+		args = append(args, filter.Role)
+		conditions = append(conditions, fmt.Sprintf("role = $%d", len(args)))
+	}
+	if filter.Status == "active" {
+		conditions = append(conditions, "is_active = TRUE")
+	} else if filter.Status == "inactive" {
+		conditions = append(conditions, "is_active = FALSE")
+	}
+	if filter.Search != "" {
+		args = append(args, "%"+strings.ToLower(filter.Search)+"%")
+		idx := len(args)
+		conditions = append(conditions, fmt.Sprintf("(LOWER(first_name || ' ' || last_name) LIKE $%d OR LOWER(email) LIKE $%d)", idx, idx))
+	}
+	where := ""
+	if len(conditions) > 0 {
+		where = " WHERE " + strings.Join(conditions, " AND ")
+	}
+	var total int
+	if err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM users"+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count users: %w", err)
+	}
+	args = append(args, filter.Limit, filter.Offset)
+	query := fmt.Sprintf(`
+		SELECT id, company_id, email, password_hash, first_name, last_name, role, is_active, created_at, updated_at
+		FROM users%s
+		ORDER BY created_at DESC LIMIT $%d OFFSET $%d`, where, len(args)-1, len(args))
+	rows, err := r.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list users: %w", err)
+	}
+	defer rows.Close()
+	users := make([]domain.User, 0)
+	for rows.Next() {
+		var u domain.User
+		if err := rows.Scan(&u.ID, &u.CompanyID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName, &u.Role, &u.IsActive, &u.CreatedAt, &u.UpdatedAt); err != nil {
+			return nil, 0, fmt.Errorf("scan user: %w", err)
+		}
+		users = append(users, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate users: %w", err)
+	}
+	return users, total, nil
+}
+
+func (r *AuthPostgresRepository) GetUserByID(ctx context.Context, userID uuid.UUID) (domain.User, error) {
+	const query = `
+		SELECT id, company_id, email, password_hash, first_name, last_name, role, is_active, created_at, updated_at
+		FROM users WHERE id = $1`
+	var u domain.User
+	err := r.pool.QueryRow(ctx, query, userID).Scan(
+		&u.ID, &u.CompanyID, &u.Email, &u.PasswordHash, &u.FirstName, &u.LastName,
+		&u.Role, &u.IsActive, &u.CreatedAt, &u.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("get user by id: %w", err)
+	}
+	return u, nil
+}
+
+func (r *AuthPostgresRepository) UpdateUser(ctx context.Context, user domain.User) (domain.User, error) {
+	const query = `
+		UPDATE users SET email=$2, first_name=$3, last_name=$4, role=$5, is_active=$6, updated_at=$7
+		WHERE id=$1`
+	tag, err := r.pool.Exec(ctx, query, user.ID, user.Email, user.FirstName, user.LastName, user.Role, user.IsActive, user.UpdatedAt)
+	if err != nil {
+		return domain.User{}, mapUniqueViolation(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	return r.GetUserByID(ctx, user.ID)
+}
+
+func (r *AuthPostgresRepository) DeactivateUser(ctx context.Context, userID uuid.UUID, updatedAt time.Time) (domain.User, error) {
+	return r.UpdateUserStatus(ctx, userID, false, updatedAt)
+}
+
+func (r *AuthPostgresRepository) UpdateUserRole(ctx context.Context, userID uuid.UUID, role string, updatedAt time.Time) (domain.User, error) {
+	const query = `UPDATE users SET role=$2, updated_at=$3 WHERE id=$1`
+	tag, err := r.pool.Exec(ctx, query, userID, role, updatedAt)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("update user role: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	return r.GetUserByID(ctx, userID)
+}
+
+func (r *AuthPostgresRepository) UpdateUserStatus(ctx context.Context, userID uuid.UUID, isActive bool, updatedAt time.Time) (domain.User, error) {
+	const query = `UPDATE users SET is_active=$2, updated_at=$3 WHERE id=$1`
+	tag, err := r.pool.Exec(ctx, query, userID, isActive, updatedAt)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("update user status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	return r.GetUserByID(ctx, userID)
+}
+
 func (r *AuthPostgresRepository) CreateRefreshToken(ctx context.Context, token domain.RefreshToken) error {
 	const query = `
 		INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked_at, replaced_by_id, user_agent, ip_address, created_at)

@@ -9,11 +9,14 @@ import (
 	"github.com/henomi/simbatech-serviceOps.git/internal/service"
 )
 
-// NewRouter wires health, /api/v1/auth, and /api/v1/tenants routes with middleware.
+// NewRouter wires health, auth, tenant, and user routes with middleware.
 func NewRouter(
 	authSvc *service.AuthService,
 	authHandler *handler.AuthHandler,
 	tenantHandler *handler.TenantHandler,
+	userHandler *handler.UserHandler,
+	customerHandler *handler.CustomerHandler,
+	locationHandler *handler.LocationHandler,
 	healthHandler *handler.HealthHandler,
 	corsOrigins []string,
 	logger *slog.Logger,
@@ -41,6 +44,34 @@ func NewRouter(
 	mux.Handle("PATCH /api/v1/tenants/{tenantId}/status", authenticate(http.HandlerFunc(tenantHandler.UpdateTenantStatus)))
 	mux.Handle("GET /api/v1/tenants/{tenantId}/settings", authenticate(http.HandlerFunc(tenantHandler.GetTenantSettings)))
 	mux.Handle("PUT /api/v1/tenants/{tenantId}/settings", authenticate(http.HandlerFunc(tenantHandler.UpdateTenantSettings)))
+
+	mux.Handle("GET /api/v1/users/me", authenticate(http.HandlerFunc(userHandler.GetOwnProfile)))
+	mux.Handle("PATCH /api/v1/users/me", authenticate(http.HandlerFunc(userHandler.UpdateOwnProfile)))
+	mux.Handle("POST /api/v1/users", authenticate(http.HandlerFunc(userHandler.CreateUser)))
+	mux.Handle("GET /api/v1/users", authenticate(http.HandlerFunc(userHandler.ListUsers)))
+	mux.Handle("GET /api/v1/users/{id}", authenticate(http.HandlerFunc(userHandler.GetUser)))
+	mux.Handle("PATCH /api/v1/users/{id}", authenticate(http.HandlerFunc(userHandler.UpdateUser)))
+	mux.Handle("DELETE /api/v1/users/{id}", authenticate(http.HandlerFunc(userHandler.DeleteUser)))
+	mux.Handle("PATCH /api/v1/users/{id}/role", authenticate(http.HandlerFunc(userHandler.UpdateUserRole)))
+	mux.Handle("PATCH /api/v1/users/{id}/status", authenticate(http.HandlerFunc(userHandler.UpdateUserStatus)))
+	mux.Handle("POST /api/v1/users/{id}/invite", authenticate(http.HandlerFunc(userHandler.InviteUser)))
+
+	mux.Handle("POST /api/v1/customers", authenticate(http.HandlerFunc(customerHandler.CreateCustomer)))
+	mux.Handle("GET /api/v1/customers", authenticate(http.HandlerFunc(customerHandler.ListCustomers)))
+	mux.Handle("GET /api/v1/customers/{id}", authenticate(http.HandlerFunc(customerHandler.GetCustomer)))
+	mux.Handle("PATCH /api/v1/customers/{id}", authenticate(http.HandlerFunc(customerHandler.UpdateCustomer)))
+	mux.Handle("DELETE /api/v1/customers/{id}", authenticate(http.HandlerFunc(customerHandler.ArchiveCustomer)))
+	mux.Handle("GET /api/v1/customers/{id}/locations", authenticate(http.HandlerFunc(customerHandler.ListCustomerLocations)))
+	mux.Handle("GET /api/v1/customers/{id}/assets", authenticate(http.HandlerFunc(customerHandler.ListCustomerAssets)))
+	mux.Handle("GET /api/v1/customers/{id}/service-requests", authenticate(http.HandlerFunc(customerHandler.ListCustomerServiceRequests)))
+	mux.Handle("GET /api/v1/customers/{id}/work-orders", authenticate(http.HandlerFunc(customerHandler.ListCustomerWorkOrders)))
+
+	mux.Handle("POST /api/v1/locations", authenticate(http.HandlerFunc(locationHandler.CreateLocation)))
+	mux.Handle("GET /api/v1/locations", authenticate(http.HandlerFunc(locationHandler.ListLocations)))
+	mux.Handle("GET /api/v1/locations/{id}", authenticate(http.HandlerFunc(locationHandler.GetLocation)))
+	mux.Handle("PATCH /api/v1/locations/{id}", authenticate(http.HandlerFunc(locationHandler.UpdateLocation)))
+	mux.Handle("DELETE /api/v1/locations/{id}", authenticate(http.HandlerFunc(locationHandler.ArchiveLocation)))
+	mux.Handle("GET /api/v1/locations/{id}/assets", authenticate(http.HandlerFunc(locationHandler.ListLocationAssets)))
 
 	var root http.Handler = mux
 	root = middleware.CORS(corsOrigins)(root)

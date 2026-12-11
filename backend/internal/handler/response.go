@@ -86,6 +86,10 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		writeError(w, http.StatusNotFound, "user_not_found", "user not found", nil)
 	case errors.Is(err, domain.ErrTenantNotFound):
 		writeError(w, http.StatusNotFound, "tenant_not_found", "company not found", nil)
+	case errors.Is(err, domain.ErrCustomerNotFound):
+		writeError(w, http.StatusNotFound, "customer_not_found", "customer not found", nil)
+	case errors.Is(err, domain.ErrLocationNotFound):
+		writeError(w, http.StatusNotFound, "location_not_found", "location not found", nil)
 	case errors.Is(err, domain.ErrTenantInactive):
 		writeError(w, http.StatusForbidden, "tenant_inactive", "company account is suspended or deactivated", nil)
 	case errors.Is(err, domain.ErrForbidden):

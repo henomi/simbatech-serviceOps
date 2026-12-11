@@ -33,9 +33,11 @@ func main() {
 	defer stop()
 
 	var (
-		authRepo   repository.AuthRepository
-		tenantRepo repository.TenantRepository
-		dbPinger   handler.DBPinger
+		authRepo     repository.AuthRepository
+		tenantRepo   repository.TenantRepository
+		customerRepo repository.CustomerRepository
+		locationRepo repository.LocationRepository
+		dbPinger     handler.DBPinger
 	)
 
 	if cfg.DatabaseURL != "" {
@@ -53,6 +55,8 @@ func main() {
 
 		authRepo = postgres.NewAuthPostgresRepository(pool)
 		tenantRepo = postgres.NewTenantPostgresRepository(pool)
+		customerRepo = postgres.NewCustomerPostgresRepository(pool)
+		locationRepo = postgres.NewLocationPostgresRepository(pool)
 		dbPinger = pool
 		logger.Info("connected to PostgreSQL and applied migrations")
 	} else {
@@ -61,8 +65,11 @@ func main() {
 			os.Exit(1)
 		}
 		memRepo := memory.NewAuthMemoryRepository()
+		memCustomerRepo := memory.NewCustomerMemoryRepository()
 		authRepo = memRepo
 		tenantRepo = memRepo
+		customerRepo = memCustomerRepo
+		locationRepo = memory.NewLocationMemoryRepository(memCustomerRepo)
 		logger.Warn("DATABASE_URL not set; using in-memory repository (non-persistent, development only)")
 	}
 
@@ -78,12 +85,18 @@ func main() {
 	)
 
 	tenantSvc := service.NewTenantService(tenantRepo)
+	userSvc := service.NewUserService(authRepo)
+	customerSvc := service.NewCustomerService(customerRepo, locationRepo)
+	locationSvc := service.NewLocationService(locationRepo)
 
 	authHandler := handler.NewAuthHandler(authSvc, logger, cfg.RefreshTokenTTL, cfg.CookieSecure)
 	tenantHandler := handler.NewTenantHandler(tenantSvc, logger)
+	userHandler := handler.NewUserHandler(userSvc, logger)
+	customerHandler := handler.NewCustomerHandler(customerSvc, logger)
+	locationHandler := handler.NewLocationHandler(locationSvc, logger)
 	healthHandler := handler.NewHealthHandler(dbPinger)
 
-	router := server.NewRouter(authSvc, authHandler, tenantHandler, healthHandler, cfg.CORSOrigins, logger)
+	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, healthHandler, cfg.CORSOrigins, logger)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

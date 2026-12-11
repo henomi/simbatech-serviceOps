@@ -7,12 +7,15 @@ import {Button, Card, EmptyState, Modal, StatusBadge} from '../../components/ui/
 
 export const CustomersPage: React.FC = () => {
   const {hasPermission} = useAuth();
-  const {customers, locations, assets, createCustomer} = useAppData();
+  const {customers, locations, assets, createCustomer, archiveCustomer} = useAppData();
   const {navigate} = useRouter();
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'Business' | 'Individual'>('all');
   const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const [archiveTarget, setArchiveTarget] = useState<{id: string; name: string} | null>(null);
+  const [archiveError, setArchiveError] = useState('');
 
   const [name, setName] = useState('');
   const [type, setType] = useState<'Business' | 'Individual'>('Business');
@@ -39,28 +42,44 @@ export const CustomersPage: React.FC = () => {
     });
   }, [customers, search, typeFilter]);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = createCustomer({
-      name,
-      type,
-      industry,
-      primaryContact,
-      phone,
-      email,
-      headOfficeAddress,
-      city,
-      contractTier,
-      notes,
-    });
-    setCreateOpen(false);
-    setName('');
-    setPrimaryContact('');
-    setPhone('');
-    setEmail('');
-    setHeadOfficeAddress('');
-    setNotes('');
-    navigate(`/customers/${created.id}`);
+    setCreateError('');
+    try {
+      const created = await createCustomer({
+        name,
+        type,
+        industry,
+        primaryContact,
+        phone,
+        email,
+        headOfficeAddress,
+        city,
+        contractTier,
+        notes,
+      });
+      setCreateOpen(false);
+      setName('');
+      setPrimaryContact('');
+      setPhone('');
+      setEmail('');
+      setHeadOfficeAddress('');
+      setNotes('');
+      navigate(`/customers/${created.id}`);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Unable to create customer.');
+    }
+  };
+
+  const handleArchive = async () => {
+    if (!archiveTarget) return;
+    setArchiveError('');
+    try {
+      await archiveCustomer(archiveTarget.id);
+      setArchiveTarget(null);
+    } catch (error) {
+      setArchiveError(error instanceof Error ? error.message : 'Unable to archive customer.');
+    }
   };
 
   return (
@@ -153,9 +172,23 @@ export const CustomersPage: React.FC = () => {
                         <StatusBadge status={cust.status} />
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button size="sm" variant="secondary" onClick={() => navigate(`/customers/${cust.id}`)}>
-                          Open Profile
-                        </Button>
+                        <div className="flex justify-end gap-2">
+                          <Button size="sm" variant="secondary" onClick={() => navigate(`/customers/${cust.id}`)}>
+                            Open Profile
+                          </Button>
+                          {hasPermission('customers', 'delete') ? (
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              onClick={() => {
+                                setArchiveError('');
+                                setArchiveTarget({id: cust.id, name: cust.name});
+                              }}
+                            >
+                              Archive
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -173,6 +206,11 @@ export const CustomersPage: React.FC = () => {
         subtitle="Register a B2B organization or individual residential client."
       >
         <form id="create-customer-form" onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {createError ? (
+            <div className="sm:col-span-2 p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+              {createError}
+            </div>
+          ) : null}
           <label className="flex flex-col gap-1.5 sm:col-span-2">
             <span className="text-label-md text-on-surface">Customer Name *</span>
             <input
@@ -279,6 +317,27 @@ export const CustomersPage: React.FC = () => {
           </Button>
           <Button type="submit" form="create-customer-form" variant="primary">
             Save Customer
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={archiveTarget !== null}
+        onClose={() => setArchiveTarget(null)}
+        title="Archive Customer"
+        subtitle={`Archive ${archiveTarget?.name ?? 'this customer'}? It will be removed from the active customer list.`}
+      >
+        {archiveError ? (
+          <div className="mb-4 p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+            {archiveError}
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setArchiveTarget(null)}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => void handleArchive()}>
+            Archive Customer
           </Button>
         </div>
       </Modal>

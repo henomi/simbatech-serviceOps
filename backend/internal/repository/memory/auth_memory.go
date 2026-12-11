@@ -2,6 +2,8 @@ package memory
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -96,6 +98,120 @@ func (r *AuthMemoryRepository) UpdateUserPassword(_ context.Context, userID uuid
 	u.UpdatedAt = updatedAt
 	r.users[userID] = u
 	return nil
+}
+
+func (r *AuthMemoryRepository) CreateUser(_ context.Context, user domain.User) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.emailIndex[user.Email]; exists {
+		return domain.ErrEmailAlreadyExists
+	}
+	r.users[user.ID] = user
+	r.emailIndex[user.Email] = user.ID
+	return nil
+}
+
+func (r *AuthMemoryRepository) ListUsers(_ context.Context, filter domain.UserFilter) ([]domain.User, int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	search := strings.ToLower(strings.TrimSpace(filter.Search))
+	users := make([]domain.User, 0)
+	for _, u := range r.users {
+		if filter.CompanyID != nil && u.CompanyID != *filter.CompanyID {
+			continue
+		}
+		if filter.Role != "" && u.Role != filter.Role {
+			continue
+		}
+		if filter.Status != "" {
+			if filter.Status == "active" && !u.IsActive {
+				continue
+			}
+			if filter.Status == "inactive" && u.IsActive {
+				continue
+			}
+		}
+		fullName := strings.ToLower(u.FirstName + " " + u.LastName)
+		if search != "" && !strings.Contains(fullName, search) && !strings.Contains(strings.ToLower(u.Email), search) {
+			continue
+		}
+		users = append(users, u)
+	}
+	sort.Slice(users, func(i, j int) bool { return users[i].CreatedAt.After(users[j].CreatedAt) })
+	total := len(users)
+	start := filter.Offset
+	if start < 0 || start > total {
+		start = 0
+		if filter.Offset > total {
+			start = total
+		}
+	}
+	end := start + filter.Limit
+	if end > total {
+		end = total
+	}
+	if filter.Limit <= 0 {
+		start, end = 0, total
+	}
+	return users[start:end], total, nil
+}
+
+func (r *AuthMemoryRepository) GetUserByID(_ context.Context, userID uuid.UUID) (domain.User, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	u, ok := r.users[userID]
+	if !ok {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	return u, nil
+}
+
+func (r *AuthMemoryRepository) UpdateUser(_ context.Context, user domain.User) (domain.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	existing, ok := r.users[user.ID]
+	if !ok {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	if user.Email != existing.Email {
+		if ownerID, exists := r.emailIndex[user.Email]; exists && ownerID != user.ID {
+			return domain.User{}, domain.ErrEmailAlreadyExists
+		}
+		delete(r.emailIndex, existing.Email)
+		r.emailIndex[user.Email] = user.ID
+	}
+	r.users[user.ID] = user
+	return user, nil
+}
+
+func (r *AuthMemoryRepository) DeactivateUser(_ context.Context, userID uuid.UUID, updatedAt time.Time) (domain.User, error) {
+	return r.UpdateUserStatus(nil, userID, false, updatedAt)
+}
+
+func (r *AuthMemoryRepository) UpdateUserRole(_ context.Context, userID uuid.UUID, role string, updatedAt time.Time) (domain.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.users[userID]
+	if !ok {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	u.Role = role
+	u.UpdatedAt = updatedAt
+	r.users[userID] = u
+	return u, nil
+}
+
+func (r *AuthMemoryRepository) UpdateUserStatus(_ context.Context, userID uuid.UUID, isActive bool, updatedAt time.Time) (domain.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.users[userID]
+	if !ok {
+		return domain.User{}, domain.ErrUserNotFound
+	}
+	u.IsActive = isActive
+	u.UpdatedAt = updatedAt
+	r.users[userID] = u
+	return u, nil
 }
 
 func (r *AuthMemoryRepository) CreateRefreshToken(_ context.Context, token domain.RefreshToken) error {

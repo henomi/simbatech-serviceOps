@@ -1,18 +1,35 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {ArrowLeft, MapPinPlus} from 'lucide-react';
 import {useAuth} from '../../context/AuthContext';
 import {useAppData} from '../../context/AppDataContext';
 import {useRouter} from '../../context/RouterContext';
 import {Button, Card, Modal, PriorityBadge, StatusBadge, Tabs} from '../../components/ui/Primitives';
+import {Asset, Customer, ServiceLocation, ServiceRequest, WorkOrder} from '../../types/domain';
+import {
+  getCustomer,
+  getCustomerAssets,
+  getCustomerServiceRequests,
+  getCustomerWorkOrders,
+} from '../../api/customers';
+import {listLocations, mapBackendLocation} from '../../api/locations';
+
+interface CustomerRelations {
+  locations: ServiceLocation[];
+  assets: Asset[];
+  requests: ServiceRequest[];
+  workOrders: WorkOrder[];
+}
 
 export const CustomerProfilePage: React.FC = () => {
-  const {hasPermission} = useAuth();
+  const {hasPermission, accessToken} = useAuth();
   const {customers, locations, assets, serviceRequests, workOrders, createServiceLocation} = useAppData();
   const {params, navigate} = useRouter();
 
-  const customer = customers.find((c) => c.id === params.id) ?? customers[0];
   const [activeTab, setActiveTab] = useState('locations');
   const [locModalOpen, setLocModalOpen] = useState(false);
+  const [remoteCustomer, setRemoteCustomer] = useState<Customer | null>(null);
+  const [remoteRelations, setRemoteRelations] = useState<CustomerRelations | null>(null);
+  const [loadError, setLoadError] = useState('');
 
   const [locName, setLocName] = useState('');
   const [locAddress, setLocAddress] = useState('');
@@ -21,6 +38,53 @@ export const CustomerProfilePage: React.FC = () => {
   const [locContact, setLocContact] = useState('');
   const [locPhone, setLocPhone] = useState('');
   const [locAccess, setLocAccess] = useState('');
+  const localCustomer = customers.find((c) => c.id === params.id) ?? customers[0];
+  const customer = remoteCustomer ?? localCustomer;
+
+  useEffect(() => {
+    if (!accessToken || !params.id) return;
+    let active = true;
+    setRemoteCustomer(null);
+    setRemoteRelations(null);
+    setLoadError('');
+    Promise.all([
+      getCustomer(accessToken, params.id),
+      listLocations(accessToken, {customerId: params.id}),
+      getCustomerAssets(accessToken, params.id),
+      getCustomerServiceRequests(accessToken, params.id),
+      getCustomerWorkOrders(accessToken, params.id),
+    ])
+      .then(([backendCustomer, locationResponse, assets, requests, workOrders]) => {
+        if (!active) return;
+        setRemoteCustomer({
+          id: backendCustomer.id,
+          orgId: backendCustomer.company_id,
+          name: backendCustomer.name,
+          type: backendCustomer.type,
+          industry: backendCustomer.industry,
+          primaryContact: backendCustomer.primary_contact,
+          phone: backendCustomer.phone,
+          email: backendCustomer.email,
+          headOfficeAddress: backendCustomer.head_office_address,
+          city: backendCustomer.city,
+          contractTier: backendCustomer.contract_tier,
+          status: backendCustomer.status,
+          notes: backendCustomer.notes,
+        });
+        setRemoteRelations({
+          locations: locationResponse.locations.map(mapBackendLocation),
+          assets,
+          requests,
+          workOrders,
+        });
+      })
+      .catch((error: unknown) => {
+        if (active) setLoadError(error instanceof Error ? error.message : 'Unable to load customer details.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, params.id]);
 
   if (!customer) {
     return (
@@ -30,36 +94,46 @@ export const CustomerProfilePage: React.FC = () => {
     );
   }
 
-  const custLocations = locations.filter((l) => l.customerId === customer.id);
-  const custAssets = assets.filter((a) => a.customerId === customer.id);
-  const custRequests = serviceRequests.filter((r) => r.customerId === customer.id);
-  const custWorkOrders = workOrders.filter((w) => w.customerId === customer.id);
+  const custLocations = remoteRelations?.locations ?? locations.filter((l) => l.customerId === customer.id);
+  const custAssets = remoteRelations?.assets ?? assets.filter((a) => a.customerId === customer.id);
+  const custRequests = remoteRelations?.requests ?? serviceRequests.filter((r) => r.customerId === customer.id);
+  const custWorkOrders = remoteRelations?.workOrders ?? workOrders.filter((w) => w.customerId === customer.id);
 
-  const handleAddLocation = (e: React.FormEvent) => {
+  const handleAddLocation = async (e: React.FormEvent) => {
     e.preventDefault();
-    createServiceLocation({
-      customerId: customer.id,
-      name: locName,
-      tag: 'Branch',
-      address: locAddress,
-      city: locCity,
-      gps: locGps || '9.0200° N, 38.7500° E',
-      contactPerson: locContact,
-      contactPhone: locPhone,
-      accessInstructions: locAccess || 'Check in at Main Security Desk.',
-    });
-    setLocModalOpen(false);
-    setLocName('');
-    setLocAddress('');
-    setLocGps('');
-    setLocContact('');
-    setLocPhone('');
-    setLocAccess('');
-    setActiveTab('locations');
+    try {
+      const location = await createServiceLocation({
+        customerId: customer.id,
+        name: locName,
+        tag: 'Branch',
+        address: locAddress,
+        city: locCity,
+        gps: locGps || '9.0200° N, 38.7500° E',
+        contactPerson: locContact,
+        contactPhone: locPhone,
+        accessInstructions: locAccess || 'Check in at Main Security Desk.',
+      });
+      setRemoteRelations((prev) => (prev ? {...prev, locations: [...prev.locations, location]} : prev));
+      setLocModalOpen(false);
+      setLocName('');
+      setLocAddress('');
+      setLocGps('');
+      setLocContact('');
+      setLocPhone('');
+      setLocAccess('');
+      setActiveTab('locations');
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to create service location.');
+    }
   };
 
   return (
     <div className="p-4 lg:p-6 flex flex-col gap-5">
+      {loadError ? (
+        <div className="p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+          {loadError}
+        </div>
+      ) : null}
       <div className="flex items-center justify-between gap-3">
         <Button size="sm" variant="ghost" onClick={() => navigate('/customers')}>
           <ArrowLeft className="w-4 h-4" />

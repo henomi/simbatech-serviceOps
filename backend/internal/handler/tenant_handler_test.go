@@ -32,11 +32,19 @@ func setupTenantTestServer(t *testing.T) (http.Handler, string) {
 		BcryptCost:      bcrypt.MinCost,
 	})
 	tenantSvc := service.NewTenantService(repo)
+	userSvc := service.NewUserService(repo)
+	customerRepo := memory.NewCustomerMemoryRepository()
+	locationRepo := memory.NewLocationMemoryRepository(customerRepo)
+	customerSvc := service.NewCustomerService(customerRepo, locationRepo)
+	locationSvc := service.NewLocationService(locationRepo)
 
 	authHandler := handler.NewAuthHandler(authSvc, logger, 24*time.Hour, false)
 	tenantHandler := handler.NewTenantHandler(tenantSvc, logger)
+	userHandler := handler.NewUserHandler(userSvc, logger)
+	customerHandler := handler.NewCustomerHandler(customerSvc, logger)
+	locationHandler := handler.NewLocationHandler(locationSvc, logger)
 	healthHandler := handler.NewHealthHandler(nil)
-	router := server.NewRouter(authSvc, authHandler, tenantHandler, healthHandler, []string{"http://localhost:5173"}, logger)
+	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, healthHandler, []string{"http://localhost:5173"}, logger)
 
 	// Seed a platform super_admin account and log in via HTTP to get a valid JWT.
 	now := time.Now().UTC()

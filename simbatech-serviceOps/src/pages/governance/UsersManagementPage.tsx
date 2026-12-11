@@ -10,7 +10,7 @@ import {Button, Card, Modal, StatusBadge} from '../../components/ui/Primitives';
 const TENANT_ROLES: RoleKey[] = ['org_owner', 'ops_manager', 'dispatcher', 'supervisor', 'technician', 'customer'];
 
 export const UsersManagementPage: React.FC = () => {
-  const {hasPermission} = useAuth();
+  const {hasPermission, currentCompany} = useAuth();
   const {users, inviteUser, updateUserStatus, updateUserRole} = useAppData();
   const {navigate} = useRouter();
 
@@ -24,16 +24,16 @@ export const UsersManagementPage: React.FC = () => {
   const tenantUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return users
-      .filter((u) => u.orgId === 'ORG-2026-001')
+      .filter((u) => !currentCompany?.id || u.orgId === currentCompany.id)
       .filter((u) => !q || u.fullName.toLowerCase().includes(q) || u.email.toLowerCase().includes(q));
-  }, [users, search]);
+  }, [users, search, currentCompany?.id]);
 
   const canCreate = hasPermission('users_roles', 'create');
   const canEdit = hasPermission('users_roles', 'edit');
 
-  const handleInvite = (e: React.FormEvent) => {
+  const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    inviteUser({fullName, email, phone, role});
+    await inviteUser({fullName, email, phone, role});
     setInviteOpen(false);
     setFullName('');
     setEmail('');

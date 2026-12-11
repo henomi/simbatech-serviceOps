@@ -14,6 +14,13 @@ type AuthRepository interface {
 	GetUserByEmail(ctx context.Context, email string) (domain.User, error)
 	GetUserWithCompanyByID(ctx context.Context, userID uuid.UUID) (domain.User, domain.Company, error)
 	UpdateUserPassword(ctx context.Context, userID uuid.UUID, newPasswordHash string, updatedAt time.Time) error
+	CreateUser(ctx context.Context, user domain.User) error
+	ListUsers(ctx context.Context, filter domain.UserFilter) ([]domain.User, int, error)
+	GetUserByID(ctx context.Context, userID uuid.UUID) (domain.User, error)
+	UpdateUser(ctx context.Context, user domain.User) (domain.User, error)
+	DeactivateUser(ctx context.Context, userID uuid.UUID, updatedAt time.Time) (domain.User, error)
+	UpdateUserRole(ctx context.Context, userID uuid.UUID, role string, updatedAt time.Time) (domain.User, error)
+	UpdateUserStatus(ctx context.Context, userID uuid.UUID, isActive bool, updatedAt time.Time) (domain.User, error)
 
 	CreateRefreshToken(ctx context.Context, token domain.RefreshToken) error
 	GetRefreshTokenByHash(ctx context.Context, tokenHash string) (domain.RefreshToken, error)

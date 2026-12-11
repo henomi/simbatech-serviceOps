@@ -58,6 +58,32 @@ import {
   CreateTenantInput,
   UpdateTenantInput,
 } from '../api/tenants';
+import {
+  BackendUser,
+  BackendUserRole,
+  listUsers,
+  createUser,
+  updateUser as updateUserRequest,
+  deactivateUser,
+  updateUserRole as updateUserRoleRequest,
+  updateUserStatus as updateUserStatusRequest,
+  inviteUser as inviteUserRequest,
+} from '../api/users';
+import {
+  BackendCustomer,
+  CreateCustomerInput,
+  UpdateCustomerInput,
+  archiveCustomer as archiveCustomerRequest,
+  createCustomer as createCustomerRequest,
+  listCustomers,
+  updateCustomer as updateCustomerRequest,
+} from '../api/customers';
+import {
+  BackendLocation,
+  createLocation as createLocationRequest,
+  listLocations,
+  mapBackendLocation,
+} from '../api/locations';
 
 export interface DispatchConflictCheck {
   hasConflict: boolean;
@@ -152,17 +178,19 @@ interface AppDataContextValue {
     note: string,
   ) => void;
   acknowledgeReportAsCustomer: (reportId: string, rating: number, comment: string) => void;
-  createCustomer: (input: Omit<Customer, 'id' | 'orgId' | 'status'>) => Customer;
-  createServiceLocation: (input: Omit<ServiceLocation, 'id' | 'orgId'>) => ServiceLocation;
+  createCustomer: (input: Omit<Customer, 'id' | 'orgId' | 'status'>) => Promise<Customer>;
+  updateCustomer: (customerId: string, input: UpdateCustomerInput) => Promise<Customer>;
+  archiveCustomer: (customerId: string) => Promise<void>;
+  createServiceLocation: (input: Omit<ServiceLocation, 'id' | 'orgId'>) => Promise<ServiceLocation>;
   createAsset: (input: Omit<Asset, 'id' | 'orgId' | 'documents' | 'maintenanceHistory'>) => Asset;
   createTeam: (input: Omit<Team, 'id' | 'orgId' | 'activeWorkOrders' | 'capacityPct'>) => Team;
   createPmPlan: (input: Omit<PreventiveMaintenancePlan, 'id' | 'orgId' | 'status'>) => PreventiveMaintenancePlan;
   togglePmPlanStatus: (planId: string) => void;
   createSlaPolicy: (input: Omit<SlaPolicy, 'id' | 'orgId' | 'active'>) => SlaPolicy;
   toggleSlaPolicy: (policyId: string) => void;
-  inviteUser: (input: {fullName: string; email: string; phone: string; role: RoleKey}) => UserAccount;
-  updateUserStatus: (userId: string, status: UserAccount['status']) => void;
-  updateUserRole: (userId: string, role: RoleKey) => void;
+  inviteUser: (input: {fullName: string; email: string; phone: string; role: RoleKey}) => Promise<UserAccount>;
+  updateUserStatus: (userId: string, status: UserAccount['status']) => Promise<void>;
+  updateUserRole: (userId: string, role: RoleKey) => Promise<void>;
   createOrganization: (input: CreateTenantInput) => Promise<OrganizationTenant>;
   updateOrganization: (orgId: string, input: UpdateTenantInput) => Promise<OrganizationTenant>;
   updateOrganizationStatus: (orgId: string, status: OrgStatus, note?: string) => Promise<void>;
@@ -256,6 +284,75 @@ function mapBackendSettings(settings: BackendTenantSettings): OrgSettings {
   };
 }
 
+function mapBackendUserRole(role: BackendUser['role']): RoleKey {
+  switch (role) {
+    case 'super_admin':
+      return 'super_admin';
+    case 'admin':
+      return 'org_owner';
+    case 'manager':
+      return 'ops_manager';
+    case 'technician':
+      return 'technician';
+    default:
+      return 'supervisor';
+  }
+}
+
+function mapFrontendRole(role: RoleKey): BackendUserRole {
+  switch (role) {
+    case 'org_owner':
+      return 'admin';
+    case 'ops_manager':
+    case 'dispatcher':
+      return 'manager';
+    case 'technician':
+      return 'technician';
+    default:
+      return 'member';
+  }
+}
+
+function mapBackendUser(user: BackendUser): UserAccount {
+  const fullName = `${user.first_name} ${user.last_name}`.trim();
+  const firstInitial = user.first_name[0] ?? '';
+  const lastInitial = user.last_name[0] ?? '';
+  return {
+    id: user.id,
+    orgId: user.company_id,
+    fullName,
+    initials: `${firstInitial}${lastInitial}`.toUpperCase(),
+    email: user.email,
+    phone: '',
+    role: mapBackendUserRole(user.role),
+    status: user.is_active ? 'Active' : 'Invited',
+    mfaEnabled: false,
+    lastLogin: 'Just now',
+  };
+}
+
+function mapBackendCustomer(customer: BackendCustomer): Customer {
+  return {
+    id: customer.id,
+    orgId: customer.company_id,
+    name: customer.name,
+    type: customer.type,
+    industry: customer.industry,
+    primaryContact: customer.primary_contact,
+    phone: customer.phone,
+    email: customer.email,
+    headOfficeAddress: customer.head_office_address,
+    city: customer.city,
+    contractTier: customer.contract_tier,
+    status: customer.status,
+    notes: customer.notes,
+  };
+}
+
+function mapLocation(location: BackendLocation): ServiceLocation {
+  return mapBackendLocation(location);
+}
+
 export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
   const {currentUser, accessToken, currentCompany} = useAuth();
 
@@ -284,16 +381,38 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     const loadTenants = async () => {
       try {
         if (currentUser?.role === 'super_admin') {
-          const response = await listTenants(accessToken);
-          if (active) setOrganizations(response.tenants.map(mapBackendTenant));
+          const [tenantResponse, userResponse, customerResponse, locationResponse] = await Promise.all([
+            listTenants(accessToken),
+            listUsers(accessToken),
+            listCustomers(accessToken),
+            listLocations(accessToken),
+          ]);
+          if (active) {
+            setOrganizations(tenantResponse.tenants.map(mapBackendTenant));
+            setUsers(userResponse.users.map(mapBackendUser));
+            setCustomers(customerResponse.customers.map(mapBackendCustomer));
+            setLocations(locationResponse.locations.map(mapLocation));
+          }
         } else if (currentCompany?.id) {
-          const [tenant, settings] = await Promise.all([
+          const [tenant, settings, customerResponse, locationResponse] = await Promise.all([
             getTenant(accessToken, currentCompany.id),
             getTenantSettings(accessToken, currentCompany.id),
+            listCustomers(accessToken),
+            listLocations(accessToken),
           ]);
           if (active) {
             setOrganizations([mapBackendTenant(tenant)]);
             setOrgSettings(mapBackendSettings(settings));
+            setCustomers(customerResponse.customers.map(mapBackendCustomer));
+            setLocations(locationResponse.locations.map(mapLocation));
+          }
+          if (currentUser?.role === 'org_owner' || currentUser?.role === 'ops_manager') {
+            try {
+              const userResponse = await listUsers(accessToken);
+              if (active) setUsers(userResponse.users.map(mapBackendUser));
+            } catch (error) {
+              console.error('Unable to load users:', error);
+            }
           }
         }
       } catch (error) {
@@ -862,19 +981,57 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     recordAuditEvent('CUSTOMER_ACKNOWLEDGE_REPORT', 'ServiceReport', reportId, 'Pending Sign-off', `Rated ${rating}/5`);
   };
 
-  const createCustomer: AppDataContextValue['createCustomer'] = (input) => {
-    const id = `CUST-2026-0${135 + customers.length}`;
-    const newCust: Customer = {id, orgId: 'ORG-2026-001', status: 'Active', ...input};
+  const createCustomer: AppDataContextValue['createCustomer'] = async (input) => {
+    let newCust: Customer;
+    if (accessToken) {
+      const created = await createCustomerRequest(accessToken, {
+        ...input,
+        company_id: currentCompany?.id,
+      });
+      newCust = mapBackendCustomer(created);
+    } else {
+      const id = `CUST-2026-0${135 + customers.length}`;
+      newCust = {id, orgId: currentUser?.orgId ?? 'ORG-2026-001', status: 'Active', ...input};
+    }
     setCustomers((prev) => [newCust, ...prev]);
-    recordAuditEvent('CREATE_CUSTOMER', 'Customer', id, '—', input.name);
+    recordAuditEvent('CREATE_CUSTOMER', 'Customer', newCust.id, '—', input.name);
     return newCust;
   };
 
-  const createServiceLocation: AppDataContextValue['createServiceLocation'] = (input) => {
-    const id = `LOC-${10 + locations.length}`;
-    const loc: ServiceLocation = {id, orgId: 'ORG-2026-001', ...input};
+  const updateCustomer: AppDataContextValue['updateCustomer'] = async (customerId, input) => {
+    const existing = customers.find((customer) => customer.id === customerId);
+    if (!existing) throw new Error('Customer not found.');
+    let updated: Customer;
+    if (accessToken) {
+      updated = mapBackendCustomer(await updateCustomerRequest(accessToken, customerId, input));
+    } else {
+      updated = {...existing, ...input};
+    }
+    setCustomers((prev) => prev.map((customer) => (customer.id === customerId ? updated : customer)));
+    recordAuditEvent('UPDATE_CUSTOMER', 'Customer', customerId, existing.name, updated.name);
+    return updated;
+  };
+
+  const archiveCustomer: AppDataContextValue['archiveCustomer'] = async (customerId) => {
+    const existing = customers.find((customer) => customer.id === customerId);
+    if (!existing) throw new Error('Customer not found.');
+    if (accessToken) await archiveCustomerRequest(accessToken, customerId);
+    setCustomers((prev) => prev.filter((customer) => customer.id !== customerId));
+    recordAuditEvent('ARCHIVE_CUSTOMER', 'Customer', customerId, existing.status, 'Archived');
+  };
+
+  const createServiceLocation: AppDataContextValue['createServiceLocation'] = async (input) => {
+    const customer = customers.find((item) => item.id === input.customerId);
+    const loc: ServiceLocation = accessToken
+      ? mapBackendLocation(
+          await createLocationRequest(accessToken, {
+            ...input,
+            ...(customer ? {company_id: customer.orgId} : {}),
+          }),
+        )
+      : {id: `LOC-${10 + locations.length}`, orgId: 'ORG-2026-001', ...input};
     setLocations((prev) => [...prev, loc]);
-    recordAuditEvent('ADD_SERVICE_LOCATION', 'ServiceLocation', id, '—', input.name);
+    recordAuditEvent('ADD_SERVICE_LOCATION', 'ServiceLocation', loc.id, '—', input.name);
     return loc;
   };
 
@@ -932,37 +1089,41 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     setSlaPolicies((prev) => prev.map((p) => (p.id === policyId ? {...p, active: !p.active} : p)));
   };
 
-  const inviteUser: AppDataContextValue['inviteUser'] = (input) => {
+  const inviteUser: AppDataContextValue['inviteUser'] = async (input) => {
+    if (!accessToken) throw new Error('A backend-authenticated session is required.');
     const parts = input.fullName.trim().split(/\s+/);
-    const initials = ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || 'US';
-    const user: UserAccount = {
-      id: `USR-${100 + users.length}`,
-      orgId: 'ORG-2026-001',
-      fullName: input.fullName,
-      initials,
+    const created = await createUser(accessToken, {
+      company_id: currentCompany?.id,
+      first_name: parts[0] ?? '',
+      last_name: parts.slice(1).join(' ') || parts[0] || '',
       email: input.email,
-      phone: input.phone,
-      role: input.role,
-      status: 'Invited',
-      mfaEnabled: false,
-      lastLogin: 'Pending invite',
-    };
+      password: `Invite-${crypto.randomUUID()}`,
+      role: mapFrontendRole(input.role),
+      is_active: false,
+    });
+    const user = mapBackendUser(created);
     setUsers((prev) => [user, ...prev]);
     recordAuditEvent('INVITE_USER', 'UserAccount', user.id, '—', `${input.email} (${input.role})`);
     return user;
   };
 
-  const updateUserStatus: AppDataContextValue['updateUserStatus'] = (userId, status) => {
+  const updateUserStatus: AppDataContextValue['updateUserStatus'] = async (userId, status) => {
+    if (!accessToken) throw new Error('A backend-authenticated session is required.');
     const existing = users.find((u) => u.id === userId);
-    setUsers((prev) => prev.map((u) => (u.id === userId ? {...u, status} : u)));
+    const updated = await updateUserStatusRequest(accessToken, userId, status === 'Active');
+    const mapped = mapBackendUser(updated);
+    setUsers((prev) => prev.map((u) => (u.id === userId ? mapped : u)));
     if (existing) {
       recordAuditEvent('UPDATE_USER_STATUS', 'UserAccount', userId, existing.status, status);
     }
   };
 
-  const updateUserRole: AppDataContextValue['updateUserRole'] = (userId, role) => {
+  const updateUserRole: AppDataContextValue['updateUserRole'] = async (userId, role) => {
+    if (!accessToken) throw new Error('A backend-authenticated session is required.');
     const existing = users.find((u) => u.id === userId);
-    setUsers((prev) => prev.map((u) => (u.id === userId ? {...u, role} : u)));
+    const updated = await updateUserRoleRequest(accessToken, userId, mapFrontendRole(role));
+    const mapped = mapBackendUser(updated);
+    setUsers((prev) => prev.map((u) => (u.id === userId ? mapped : u)));
     if (existing) {
       recordAuditEvent('UPDATE_USER_ROLE', 'UserAccount', userId, existing.role, role);
     }
@@ -1134,6 +1295,8 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
         reviewServiceReport,
         acknowledgeReportAsCustomer,
         createCustomer,
+        updateCustomer,
+        archiveCustomer,
         createServiceLocation,
         createAsset,
         createTeam,
