@@ -12,13 +12,26 @@ import (
 )
 
 type CustomerService struct {
-	repo         repository.CustomerRepository
-	locationRepo repository.LocationRepository
-	now          func() time.Time
+	repo          repository.CustomerRepository
+	locationRepo  repository.LocationRepository
+	assetRepo     repository.AssetRepository
+	requestRepo   repository.ServiceRequestRepository
+	workOrderRepo repository.WorkOrderRepository
+	now           func() time.Time
 }
 
-func NewCustomerService(repo repository.CustomerRepository, locationRepo repository.LocationRepository) *CustomerService {
-	return &CustomerService{repo: repo, locationRepo: locationRepo, now: time.Now}
+func NewCustomerService(
+	repo repository.CustomerRepository,
+	locationRepo repository.LocationRepository,
+	assetRepo repository.AssetRepository,
+	requestRepo repository.ServiceRequestRepository,
+	workOrderRepos ...repository.WorkOrderRepository,
+) *CustomerService {
+	service := &CustomerService{repo: repo, locationRepo: locationRepo, assetRepo: assetRepo, requestRepo: requestRepo, now: time.Now}
+	if len(workOrderRepos) > 0 {
+		service.workOrderRepo = workOrderRepos[0]
+	}
+	return service
 }
 
 func (s *CustomerService) CreateCustomer(ctx context.Context, actor AccessClaims, req domain.CreateCustomerRequest) (domain.Customer, error) {
@@ -227,6 +240,68 @@ func (s *CustomerService) ListRelatedRecords(ctx context.Context, actor AccessCl
 		records := make([]json.RawMessage, 0, len(locations))
 		for _, location := range locations {
 			data, err := json.Marshal(location)
+			if err != nil {
+				return nil, err
+			}
+			records = append(records, data)
+		}
+		return records, nil
+	}
+	if resourceType == "assets" {
+		if _, err := s.repo.GetCustomer(ctx, companyID, customerID); err != nil {
+			return nil, err
+		}
+		assets, _, err := s.assetRepo.ListAssets(ctx, domain.AssetFilter{
+			CompanyID:  companyID,
+			CustomerID: &customerID,
+			Limit:      100,
+		})
+		if err != nil {
+			return nil, err
+		}
+		records := make([]json.RawMessage, 0, len(assets))
+		for _, asset := range assets {
+			data, err := json.Marshal(asset)
+			if err != nil {
+				return nil, err
+			}
+			records = append(records, data)
+		}
+		return records, nil
+	}
+	if resourceType == "service-requests" {
+		if _, err := s.repo.GetCustomer(ctx, companyID, customerID); err != nil {
+			return nil, err
+		}
+		requests, _, err := s.requestRepo.ListServiceRequests(ctx, domain.ServiceRequestFilter{
+			CompanyID: companyID, CustomerID: &customerID, Limit: 100,
+		})
+		if err != nil {
+			return nil, err
+		}
+		records := make([]json.RawMessage, 0, len(requests))
+		for _, request := range requests {
+			data, err := json.Marshal(request)
+			if err != nil {
+				return nil, err
+			}
+			records = append(records, data)
+		}
+		return records, nil
+	}
+	if resourceType == "work-orders" && s.workOrderRepo != nil {
+		if _, err := s.repo.GetCustomer(ctx, companyID, customerID); err != nil {
+			return nil, err
+		}
+		workOrders, _, err := s.workOrderRepo.ListWorkOrders(ctx, domain.WorkOrderFilter{
+			CompanyID: companyID, CustomerID: &customerID, Limit: 100,
+		})
+		if err != nil {
+			return nil, err
+		}
+		records := make([]json.RawMessage, 0, len(workOrders))
+		for _, workOrder := range workOrders {
+			data, err := json.Marshal(workOrder)
 			if err != nil {
 				return nil, err
 			}

@@ -1,19 +1,32 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import {ArrowLeft, Building2, Cpu, MapPin, Phone, Play} from 'lucide-react';
+import {useAuth} from '../../context/AuthContext';
 import {useAppData} from '../../context/AppDataContext';
 import {useRouter} from '../../context/RouterContext';
 import {Button, Card, PriorityBadge, StatusBadge} from '../../components/ui/Primitives';
 
 export const TechnicianWorkOrderDetailPage: React.FC = () => {
-  const {workOrders, customers, locations, assets, updateWorkOrderStatus} = useAppData();
+  const {accessToken} = useAuth();
+  const {workOrders, customers, locations, assets, updateWorkOrderStatus, getWorkOrder} = useAppData();
   const {params, navigate} = useRouter();
 
-  const wo = workOrders.find((w) => w.id === params.id) ?? workOrders[0];
+  const wo = workOrders.find((w) => w.id === params.id);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    if (!accessToken || !params.id) return;
+    getWorkOrder(params.id).catch((error: unknown) => {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load work order.');
+    });
+  }, [accessToken, params.id]);
 
   if (!wo) {
     return (
       <div className="p-6">
-        <p className="text-body-md text-on-surface-muted">Work order not found.</p>
+        <p role={loadError ? 'alert' : undefined} className="text-body-md text-on-surface-muted">
+          {loadError || 'Work order not found.'}
+        </p>
       </div>
     );
   }
@@ -24,6 +37,7 @@ export const TechnicianWorkOrderDetailPage: React.FC = () => {
 
   return (
     <div className="p-4 lg:p-6 max-w-4xl mx-auto flex flex-col gap-4">
+      {actionError ? <p role="alert" className="text-body-sm text-danger">{actionError}</p> : null}
       <div>
         <Button size="sm" variant="ghost" onClick={() => navigate('/technician/dashboard')}>
           <ArrowLeft className="w-4 h-4" />
@@ -90,9 +104,14 @@ export const TechnicianWorkOrderDetailPage: React.FC = () => {
         <Button
           variant="primary"
           className="flex-1 justify-center py-2.5"
-          onClick={() => {
+          onClick={async () => {
             if (wo.status === 'Assigned' || wo.status === 'Accepted') {
-              updateWorkOrderStatus(wo.id, 'In Progress');
+              try {
+                await updateWorkOrderStatus(wo.id, 'In Progress');
+              } catch (error) {
+                setActionError(error instanceof Error ? error.message : 'Unable to start work order.');
+                return;
+              }
             }
             navigate(`/technician/work-orders/${wo.id}/execute`);
           }}

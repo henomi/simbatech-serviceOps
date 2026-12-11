@@ -13,10 +13,15 @@ import (
 	"github.com/henomi/simbatech-serviceOps.git/internal/domain"
 )
 
+type locationAssetReader interface {
+	ListAssetsAtLocation(context.Context, *uuid.UUID, uuid.UUID) ([]json.RawMessage, error)
+}
+
 type LocationMemoryRepository struct {
 	mu        sync.RWMutex
 	locations map[uuid.UUID]domain.Location
 	customers *CustomerMemoryRepository
+	assets    locationAssetReader
 }
 
 func NewLocationMemoryRepository(customers *CustomerMemoryRepository) *LocationMemoryRepository {
@@ -24,6 +29,12 @@ func NewLocationMemoryRepository(customers *CustomerMemoryRepository) *LocationM
 		locations: make(map[uuid.UUID]domain.Location),
 		customers: customers,
 	}
+}
+
+func (r *LocationMemoryRepository) SetAssetRepository(assets locationAssetReader) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.assets = assets
 }
 
 func (r *LocationMemoryRepository) CreateLocation(ctx context.Context, location domain.Location) error {
@@ -105,14 +116,18 @@ func (r *LocationMemoryRepository) ArchiveLocation(_ context.Context, companyID 
 	return location, nil
 }
 
-func (r *LocationMemoryRepository) ListLocationAssets(_ context.Context, companyID *uuid.UUID, locationID uuid.UUID) ([]json.RawMessage, error) {
+func (r *LocationMemoryRepository) ListLocationAssets(ctx context.Context, companyID *uuid.UUID, locationID uuid.UUID) ([]json.RawMessage, error) {
 	r.mu.RLock()
 	location, ok := r.locations[locationID]
+	assetReader := r.assets
 	if !ok || location.ArchivedAt != nil || (companyID != nil && location.CompanyID != *companyID) {
 		r.mu.RUnlock()
 		return nil, domain.ErrLocationNotFound
 	}
 	r.mu.RUnlock()
+	if assetReader != nil {
+		return assetReader.ListAssetsAtLocation(ctx, companyID, locationID)
+	}
 
 	r.customers.mu.RLock()
 	defer r.customers.mu.RUnlock()

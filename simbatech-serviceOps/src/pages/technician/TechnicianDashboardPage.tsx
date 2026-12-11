@@ -10,14 +10,34 @@ export const TechnicianDashboardPage: React.FC = () => {
   const {workOrders, customers, locations, updateWorkOrderStatus} = useAppData();
   const {navigate} = useRouter();
 
-  const techId = currentUser?.technicianId ?? 'TECH-01';
-  const myJobs = workOrders.filter((w) => w.assignedTechId === techId && w.status !== 'Cancelled');
+  const technicianIds = [currentUser?.technicianId, currentUser?.id].filter((id): id is string => Boolean(id));
+  if (technicianIds.length === 0) technicianIds.push('TECH-01');
+  const myJobs = workOrders.filter(
+    (workOrder) => technicianIds.includes(workOrder.assignedTechId ?? '') && workOrder.status !== 'Cancelled',
+  );
 
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [actionError, setActionError] = useState('');
+
+  const changeStatus = async (workOrderId: string, status: Parameters<typeof updateWorkOrderStatus>[1], reason?: string): Promise<boolean> => {
+    setActionError('');
+    try {
+      await updateWorkOrderStatus(workOrderId, status, reason);
+      return true;
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to update work order status.');
+      return false;
+    }
+  };
 
   return (
     <div className="p-4 lg:p-6 flex flex-col gap-5">
+      {actionError ? (
+        <div role="alert" className="p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+          {actionError}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-headline text-headline-lg text-on-surface">My Field Assignments</h1>
@@ -64,7 +84,7 @@ export const TechnicianDashboardPage: React.FC = () => {
                       size="sm"
                       variant="primary"
                       className="flex-1 justify-center"
-                      onClick={() => updateWorkOrderStatus(wo.id, 'Accepted')}
+                      onClick={() => void changeStatus(wo.id, 'Accepted')}
                     >
                       <Check className="w-4 h-4" />
                       Accept
@@ -83,9 +103,8 @@ export const TechnicianDashboardPage: React.FC = () => {
                     size="sm"
                     variant="primary"
                     className="flex-1 justify-center"
-                    onClick={() => {
-                      updateWorkOrderStatus(wo.id, 'In Progress');
-                      navigate(`/technician/work-orders/${wo.id}/execute`);
+                    onClick={async () => {
+                      if (await changeStatus(wo.id, 'In Progress')) navigate(`/technician/work-orders/${wo.id}/execute`);
                     }}
                   >
                     <Play className="w-4 h-4" />
@@ -129,12 +148,11 @@ export const TechnicianDashboardPage: React.FC = () => {
             <Button
               variant="danger"
               disabled={!rejectReason.trim()}
-              onClick={() => {
-                if (rejectTargetId) {
-                  updateWorkOrderStatus(rejectTargetId, 'Open', `Technician declined: ${rejectReason.trim()}`);
+              onClick={async () => {
+                if (rejectTargetId && await changeStatus(rejectTargetId, 'Open', `Technician declined: ${rejectReason.trim()}`)) {
+                  setRejectReason('');
+                  setRejectTargetId(null);
                 }
-                setRejectReason('');
-                setRejectTargetId(null);
               }}
             >
               Confirm Decline

@@ -62,6 +62,15 @@ func TestCustomerEndpointsLifecycle(t *testing.T) {
 	}
 	location := decodeBody[domain.Location](t, locationRec)
 
+	assetRec := doJSON(t, router, http.MethodPost, "/api/v1/assets", domain.CreateAssetRequest{
+		CustomerID: customer.ID.String(), LocationID: location.ID.String(), Name: "Aster Generator",
+		Category: "Power Generation", Manufacturer: "Acme", Model: "AG-100", SerialNumber: "ASTER-100",
+	}, tenant.Tokens.AccessToken)
+	if assetRec.Code != http.StatusCreated {
+		t.Fatalf("create customer asset returned %d: %s", assetRec.Code, assetRec.Body.String())
+	}
+	asset := decodeBody[domain.Asset](t, assetRec)
+
 	for _, relation := range []string{"locations", "assets", "service-requests", "work-orders"} {
 		rec := doJSON(t, router, http.MethodGet, "/api/v1/customers/"+customer.ID.String()+"/"+relation, nil, tenant.Tokens.AccessToken)
 		if rec.Code != http.StatusOK {
@@ -71,6 +80,12 @@ func TestCustomerEndpointsLifecycle(t *testing.T) {
 			locations := decodeBody[[]domain.Location](t, rec)
 			if len(locations) != 1 || locations[0].ID != location.ID {
 				t.Errorf("customer location relation = %+v; want persisted location %s", locations, location.ID)
+			}
+		}
+		if relation == "assets" {
+			assets := decodeBody[[]domain.Asset](t, rec)
+			if len(assets) != 1 || assets[0].ID != asset.ID {
+				t.Errorf("customer asset relation = %+v; want persisted asset %s", assets, asset.ID)
 			}
 		}
 	}

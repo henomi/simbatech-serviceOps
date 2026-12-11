@@ -19,6 +19,7 @@ export const PreventiveMaintenancePage: React.FC = () => {
   const [nextRunDate, setNextRunDate] = useState('15 Jan 2027');
   const [assignedTeamId, setAssignedTeamId] = useState(teams[0]?.id ?? '');
   const [duration, setDuration] = useState(3);
+  const [actionError, setActionError] = useState('');
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,26 +40,36 @@ export const PreventiveMaintenancePage: React.FC = () => {
     setName('');
   };
 
-  const handleRunNow = (plan: PreventiveMaintenancePlan) => {
+  const handleRunNow = async (plan: PreventiveMaintenancePlan) => {
     const asset = assets.find((a) => a.id === plan.assetId);
-    const wo = createWorkOrder({
-      title: `PM Execution: ${plan.name}`,
-      description: `Preventive Maintenance triggered from schedule ${plan.id}.`,
-      type: 'Preventive',
-      category: asset?.category ?? 'Power Generation',
-      customerId: plan.customerId,
-      locationId: plan.locationId,
-      assetId: plan.assetId,
-      priority: 'Medium',
-      scheduledDate: '2026-12-06',
-      scheduledStart: '09:00',
-      estimatedDurationHours: plan.estimatedDurationHours,
-    });
-    navigate(`/work-orders/${wo.id}`);
+    setActionError('');
+    try {
+      const wo = await createWorkOrder({
+        title: `PM Execution: ${plan.name}`,
+        description: `Preventive Maintenance triggered from schedule ${plan.id}.`,
+        type: 'Preventive',
+        category: asset?.category ?? 'Power Generation',
+        customerId: plan.customerId,
+        locationId: plan.locationId,
+        assetId: plan.assetId,
+        priority: 'Medium',
+        scheduledDate: '2026-12-06',
+        scheduledStart: '09:00',
+        estimatedDurationHours: plan.estimatedDurationHours,
+      });
+      navigate(`/work-orders/${wo.id}`);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to create work order.');
+    }
   };
 
   return (
     <div className="p-4 lg:p-6 flex flex-col gap-5">
+      {actionError ? (
+        <div role="alert" className="p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+          {actionError}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">

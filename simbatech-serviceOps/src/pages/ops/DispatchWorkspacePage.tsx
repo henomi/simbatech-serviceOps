@@ -47,13 +47,17 @@ export const DispatchWorkspacePage: React.FC = () => {
     setTargetTechId(technicians[0]?.id ?? '');
   };
 
-  const confirmAssignment = () => {
+  const confirmAssignment = async () => {
     if (!assignModalWo || !targetTechId) return;
     const end = addHours(targetStart, assignModalWo.estimatedDurationHours);
-    assignWorkOrder(assignModalWo.id, targetTechId, targetDate, targetStart, end);
-    const techName = technicians.find((t) => t.id === targetTechId)?.name ?? 'Technician';
-    setFeedbackMsg(`Assigned ${assignModalWo.id} to ${techName} on ${targetDate} (${targetStart}–${end}).`);
-    setAssignModalWo(null);
+    try {
+      await assignWorkOrder(assignModalWo.id, targetTechId, targetDate, targetStart, end);
+      const techName = technicians.find((t) => t.id === targetTechId)?.name ?? 'Technician';
+      setFeedbackMsg(`Assigned ${assignModalWo.id} to ${techName} on ${targetDate} (${targetStart}–${end}).`);
+      setAssignModalWo(null);
+    } catch (error) {
+      setFeedbackMsg(error instanceof Error ? error.message : 'Unable to assign technician.');
+    }
   };
 
   return (

@@ -90,6 +90,22 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		writeError(w, http.StatusNotFound, "customer_not_found", "customer not found", nil)
 	case errors.Is(err, domain.ErrLocationNotFound):
 		writeError(w, http.StatusNotFound, "location_not_found", "location not found", nil)
+	case errors.Is(err, domain.ErrAssetNotFound):
+		writeError(w, http.StatusNotFound, "asset_not_found", "asset not found", nil)
+	case errors.Is(err, domain.ErrServiceRequestNotFound):
+		writeError(w, http.StatusNotFound, "service_request_not_found", "service request not found", nil)
+	case errors.Is(err, domain.ErrServiceRequestAlreadyConverted):
+		writeError(w, http.StatusConflict, "service_request_already_converted", "service request has already been converted", nil)
+	case errors.Is(err, domain.ErrWorkOrderNotFound):
+		writeError(w, http.StatusNotFound, "work_order_not_found", "work order not found", nil)
+	case errors.Is(err, domain.ErrWorkOrderAssignmentExists):
+		writeError(w, http.StatusConflict, "work_order_assignment_exists", "technician is already assigned", nil)
+	case errors.Is(err, domain.ErrTechnicianNotFound):
+		writeError(w, http.StatusNotFound, "technician_not_found", "technician not found", nil)
+	case errors.Is(err, domain.ErrTechnicianExists):
+		writeError(w, http.StatusConflict, "technician_exists", "technician profile already exists", nil)
+	case errors.Is(err, domain.ErrAssetSerialNumberExists):
+		writeError(w, http.StatusConflict, "asset_serial_number_exists", "an asset with this serial number already exists", nil)
 	case errors.Is(err, domain.ErrTenantInactive):
 		writeError(w, http.StatusForbidden, "tenant_inactive", "company account is suspended or deactivated", nil)
 	case errors.Is(err, domain.ErrForbidden):

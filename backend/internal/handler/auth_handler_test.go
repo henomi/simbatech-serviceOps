@@ -50,16 +50,26 @@ func setupTestServer() (http.Handler, *testNotifier) {
 	userSvc := service.NewUserService(repo)
 	customerRepo := memory.NewCustomerMemoryRepository()
 	locationRepo := memory.NewLocationMemoryRepository(customerRepo)
-	customerSvc := service.NewCustomerService(customerRepo, locationRepo)
+	assetRepo := memory.NewAssetMemoryRepository(customerRepo, locationRepo)
+	workOrderRepo := memory.NewWorkOrderMemoryRepository()
+	requestRepo := memory.NewServiceRequestMemoryRepository(workOrderRepo)
+	locationRepo.SetAssetRepository(assetRepo)
+	customerSvc := service.NewCustomerService(customerRepo, locationRepo, assetRepo, requestRepo, workOrderRepo)
 	locationSvc := service.NewLocationService(locationRepo)
+	assetSvc := service.NewAssetService(assetRepo, requestRepo, workOrderRepo)
+	workOrderSvc := service.NewWorkOrderService(workOrderRepo, customerRepo, locationRepo, assetRepo)
+	serviceRequestSvc := service.NewServiceRequestService(requestRepo, customerRepo, locationRepo, assetRepo)
 
 	authHandler := handler.NewAuthHandler(authSvc, logger, 24*time.Hour, false)
 	tenantHandler := handler.NewTenantHandler(tenantSvc, logger)
 	userHandler := handler.NewUserHandler(userSvc, logger)
 	customerHandler := handler.NewCustomerHandler(customerSvc, logger)
 	locationHandler := handler.NewLocationHandler(locationSvc, logger)
+	assetHandler := handler.NewAssetHandler(assetSvc, logger)
+	serviceRequestHandler := handler.NewServiceRequestHandler(serviceRequestSvc, logger)
+	workOrderHandler := handler.NewWorkOrderHandler(workOrderSvc, logger)
 	healthHandler := handler.NewHealthHandler(nil)
-	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, healthHandler, []string{"http://localhost:5173"}, logger)
+	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, assetHandler, serviceRequestHandler, workOrderHandler, nil, healthHandler, []string{"http://localhost:5173"}, logger)
 	return router, notifier
 }
 

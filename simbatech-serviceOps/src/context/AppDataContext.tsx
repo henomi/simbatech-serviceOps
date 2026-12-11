@@ -84,6 +84,49 @@ import {
   listLocations,
   mapBackendLocation,
 } from '../api/locations';
+import {
+  BackendAsset,
+  UpdateAssetInput,
+  archiveAsset as archiveAssetRequest,
+  createAsset as createAssetRequest,
+  listAssets,
+  mapBackendAsset,
+  updateAsset as updateAssetRequest,
+  updateAssetStatus as updateAssetStatusRequest,
+} from '../api/assets';
+import {
+  CreateServiceRequestInput,
+  UpdateServiceRequestInput,
+  archiveServiceRequest as archiveServiceRequestRequest,
+  approveServiceRequest as approveServiceRequestRequest,
+  convertServiceRequest as convertServiceRequestRequest,
+  createServiceRequest as createServiceRequestRequest,
+  getServiceRequest as getServiceRequestRequest,
+  listServiceRequests,
+  mapBackendServiceRequest,
+  rejectServiceRequest as rejectServiceRequestRequest,
+  updateServiceRequest as updateServiceRequestRequest,
+  updateServiceRequestStatus as updateServiceRequestStatusRequest,
+} from '../api/serviceRequests';
+import {
+  BackendWorkOrderAttachment,
+  CreateWorkOrderInput,
+  addWorkOrderAssignment,
+  addWorkOrderAttachment as addWorkOrderAttachmentRequest,
+  archiveWorkOrder as archiveWorkOrderRequest,
+  createWorkOrder as createWorkOrderRequest,
+  getWorkOrder as getWorkOrderRequest,
+  getWorkOrderHistory as getWorkOrderHistoryRequest,
+  listWorkOrderAttachments as listWorkOrderAttachmentsRequest,
+  listWorkOrderAssignments as listWorkOrderAssignmentsRequest,
+  listWorkOrders,
+  mapBackendWorkOrder,
+  removeWorkOrderAssignment as removeWorkOrderAssignmentRequest,
+  updateWorkOrder as updateWorkOrderRequest,
+  updateWorkOrderPriority as updateWorkOrderPriorityRequest,
+  updateWorkOrderStatus as updateWorkOrderStatusRequest,
+} from '../api/workOrders';
+import {listTechnicians, mapBackendTechnician} from '../api/technicians';
 
 export interface DispatchConflictCheck {
   hasConflict: boolean;
@@ -110,42 +153,29 @@ interface AppDataContextValue {
   orgSettings: OrgSettings;
 
   // Actions
-  createServiceRequest: (input: {
-    customerId: string;
-    locationId: string;
-    assetId?: string;
-    title: string;
-    description: string;
-    category: string;
-    priority: PriorityLevel;
-    preferredDate: string;
-    source?: ServiceRequest['source'];
-  }) => ServiceRequest;
+  createServiceRequest: (input: CreateServiceRequestInput) => Promise<ServiceRequest>;
+  updateServiceRequest: (requestId: string, input: UpdateServiceRequestInput) => Promise<ServiceRequest>;
   updateServiceRequestStatus: (
     requestId: string,
     status: ServiceRequestStatus,
     note?: string,
     assignedTeamId?: string,
-  ) => void;
+  ) => Promise<ServiceRequest>;
+  archiveServiceRequest: (requestId: string) => Promise<void>;
   convertRequestToWorkOrder: (
     requestId: string,
     options?: {type?: WorkOrderType; scheduledDate?: string; scheduledStart?: string},
-  ) => WorkOrder | null;
-  createWorkOrder: (input: {
-    title: string;
-    description: string;
-    type: WorkOrderType;
-    category: string;
-    customerId: string;
-    locationId: string;
-    assetId?: string;
-    priority: PriorityLevel;
-    scheduledDate: string;
-    scheduledStart: string;
-    estimatedDurationHours: number;
-    assignedTechId?: string;
-  }) => WorkOrder;
-  updateWorkOrderStatus: (woId: string, status: WorkOrderStatus, reason?: string) => void;
+  ) => Promise<WorkOrder | null>;
+  createWorkOrder: (input: CreateWorkOrderInput) => Promise<WorkOrder>;
+  updateWorkOrderStatus: (woId: string, status: WorkOrderStatus, reason?: string) => Promise<void>;
+  getWorkOrder: (woId: string) => Promise<WorkOrder>;
+  updateWorkOrderPriority: (woId: string, priority: PriorityLevel) => Promise<void>;
+  archiveWorkOrder: (woId: string) => Promise<void>;
+  getWorkOrderHistory: (woId: string) => Promise<WorkOrder['timeline']>;
+  getWorkOrderAssignments: (woId: string) => Promise<Awaited<ReturnType<typeof listWorkOrderAssignmentsRequest>>>;
+  removeWorkOrderAssignment: (woId: string, assignmentId: string) => Promise<void>;
+  addWorkOrderAttachment: (woId: string, file: File) => Promise<BackendWorkOrderAttachment>;
+  getWorkOrderAttachments: (woId: string) => Promise<BackendWorkOrderAttachment[]>;
   checkDispatchConflicts: (
     woId: string,
     techId: string,
@@ -159,10 +189,10 @@ interface AppDataContextValue {
     scheduledDate: string,
     scheduledStart: string,
     scheduledEnd: string,
-  ) => void;
-  addWorkLog: (woId: string, note: string) => void;
-  toggleWorkOrderChecklist: (woId: string, checklistId: string) => void;
-  addWorkOrderPart: (woId: string, part: {sku: string; name: string; quantity: number; unitCostEtb: number}) => void;
+  ) => Promise<void>;
+  addWorkLog: (woId: string, note: string) => Promise<void>;
+  toggleWorkOrderChecklist: (woId: string, checklistId: string) => Promise<void>;
+  addWorkOrderPart: (woId: string, part: {sku: string; name: string; quantity: number; unitCostEtb: number}) => Promise<void>;
   submitServiceReport: (input: {
     workOrderId: string;
     diagnosis: string;
@@ -182,7 +212,10 @@ interface AppDataContextValue {
   updateCustomer: (customerId: string, input: UpdateCustomerInput) => Promise<Customer>;
   archiveCustomer: (customerId: string) => Promise<void>;
   createServiceLocation: (input: Omit<ServiceLocation, 'id' | 'orgId'>) => Promise<ServiceLocation>;
-  createAsset: (input: Omit<Asset, 'id' | 'orgId' | 'documents' | 'maintenanceHistory'>) => Asset;
+  createAsset: (input: Omit<Asset, 'id' | 'orgId' | 'documents' | 'maintenanceHistory'>) => Promise<Asset>;
+  updateAsset: (assetId: string, input: UpdateAssetInput) => Promise<Asset>;
+  updateAssetStatus: (assetId: string, status: Asset['status']) => Promise<void>;
+  archiveAsset: (assetId: string) => Promise<void>;
   createTeam: (input: Omit<Team, 'id' | 'orgId' | 'activeWorkOrders' | 'capacityPct'>) => Team;
   createPmPlan: (input: Omit<PreventiveMaintenancePlan, 'id' | 'orgId' | 'status'>) => PreventiveMaintenancePlan;
   togglePmPlanStatus: (planId: string) => void;
@@ -353,6 +386,10 @@ function mapLocation(location: BackendLocation): ServiceLocation {
   return mapBackendLocation(location);
 }
 
+function mapAsset(asset: BackendAsset): Asset {
+  return mapBackendAsset(asset);
+}
+
 export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
   const {currentUser, accessToken, currentCompany} = useAuth();
 
@@ -381,30 +418,46 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     const loadTenants = async () => {
       try {
         if (currentUser?.role === 'super_admin') {
-          const [tenantResponse, userResponse, customerResponse, locationResponse] = await Promise.all([
+          const [tenantResponse, userResponse, customerResponse, locationResponse, assetResponse, requestResponse, workOrderResponse, technicianResponse] = await Promise.all([
             listTenants(accessToken),
             listUsers(accessToken),
             listCustomers(accessToken),
             listLocations(accessToken),
+            listAssets(accessToken),
+            listServiceRequests(accessToken),
+            listWorkOrders(accessToken),
+            listTechnicians(accessToken),
           ]);
           if (active) {
             setOrganizations(tenantResponse.tenants.map(mapBackendTenant));
             setUsers(userResponse.users.map(mapBackendUser));
             setCustomers(customerResponse.customers.map(mapBackendCustomer));
             setLocations(locationResponse.locations.map(mapLocation));
+            setAssets(assetResponse.assets.map(mapAsset));
+            setServiceRequests(requestResponse.service_requests.map(mapBackendServiceRequest));
+            setWorkOrders(workOrderResponse.work_orders.map(mapBackendWorkOrder));
+            setTechnicians(technicianResponse.technicians.map(mapBackendTechnician));
           }
         } else if (currentCompany?.id) {
-          const [tenant, settings, customerResponse, locationResponse] = await Promise.all([
+          const [tenant, settings, customerResponse, locationResponse, assetResponse, requestResponse, workOrderResponse, technicianResponse] = await Promise.all([
             getTenant(accessToken, currentCompany.id),
             getTenantSettings(accessToken, currentCompany.id),
             listCustomers(accessToken),
             listLocations(accessToken),
+            listAssets(accessToken),
+            listServiceRequests(accessToken),
+            listWorkOrders(accessToken),
+            listTechnicians(accessToken),
           ]);
           if (active) {
             setOrganizations([mapBackendTenant(tenant)]);
             setOrgSettings(mapBackendSettings(settings));
             setCustomers(customerResponse.customers.map(mapBackendCustomer));
             setLocations(locationResponse.locations.map(mapLocation));
+            setAssets(assetResponse.assets.map(mapAsset));
+            setServiceRequests(requestResponse.service_requests.map(mapBackendServiceRequest));
+            setWorkOrders(workOrderResponse.work_orders.map(mapBackendWorkOrder));
+            setTechnicians(technicianResponse.technicians.map(mapBackendTechnician));
           }
           if (currentUser?.role === 'org_owner' || currentUser?.role === 'ops_manager') {
             try {
@@ -427,6 +480,30 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
 
   const actorName = currentUser?.fullName ?? 'System';
   const actorRole = currentUser ? ROLE_METADATA[currentUser.role].label : 'System';
+
+  const findServiceRequest = async (requestId: string): Promise<ServiceRequest | undefined> => {
+    const known = serviceRequests.find((request) => request.id === requestId);
+    if (known) return known;
+    if (!accessToken) return undefined;
+    const loaded = mapBackendServiceRequest(await getServiceRequestRequest(accessToken, requestId));
+    setServiceRequests((prev) => (prev.some((request) => request.id === requestId) ? prev : [loaded, ...prev]));
+    return loaded;
+  };
+
+  const findWorkOrder = async (workOrderId: string): Promise<WorkOrder | undefined> => {
+    const known = workOrders.find((workOrder) => workOrder.id === workOrderId);
+    if (known) return known;
+    if (!accessToken) return undefined;
+    const loaded = mapBackendWorkOrder(await getWorkOrderRequest(accessToken, workOrderId));
+    setWorkOrders((prev) => (prev.some((workOrder) => workOrder.id === workOrderId) ? prev : [loaded, ...prev]));
+    return loaded;
+  };
+
+  const getWorkOrder: AppDataContextValue['getWorkOrder'] = async (workOrderId) => {
+    const workOrder = await findWorkOrder(workOrderId);
+    if (!workOrder) throw new Error('Work order not found.');
+    return workOrder;
+  };
 
   const recordAuditEvent = (
     action: string,
@@ -463,34 +540,36 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     ]);
   };
 
-  const createServiceRequest: AppDataContextValue['createServiceRequest'] = (input) => {
-    const id = `SR-2026-${8842 + serviceRequests.length}`;
-    const newReq: ServiceRequest = {
-      id,
-      orgId: 'ORG-2026-001',
-      customerId: input.customerId,
-      locationId: input.locationId,
-      assetId: input.assetId || undefined,
-      title: input.title,
-      description: input.description,
-      category: input.category,
-      priority: input.priority,
-      status: 'New',
-      source: input.source ?? 'Dispatcher Intake',
-      preferredDate: input.preferredDate || '06 Dec 2026',
-      submittedBy: actorName,
-      submittedAt: nowFormatted(),
-      timeline: [
-        {
-          id: `EV-${Date.now()}`,
-          timestamp: nowFormatted(),
-          actorName,
-          actorRole,
-          action: `Submitted ${input.priority} Service Request`,
-          tone: input.priority === 'Critical' ? 'danger' : 'info',
-        },
-      ],
-    };
+  const createServiceRequest: AppDataContextValue['createServiceRequest'] = async (input) => {
+    const newReq: ServiceRequest = accessToken
+      ? mapBackendServiceRequest(await createServiceRequestRequest(accessToken, input))
+      : {
+          id: `SR-2026-${8842 + serviceRequests.length}`,
+          orgId: 'ORG-2026-001',
+          customerId: input.customerId,
+          locationId: input.locationId,
+          assetId: input.assetId || undefined,
+          title: input.title,
+          description: input.description,
+          category: input.category,
+          priority: input.priority,
+          status: 'New',
+          source: input.source ?? 'Dispatcher Intake',
+          preferredDate: input.preferredDate || '06 Dec 2026',
+          submittedBy: actorName,
+          submittedAt: nowFormatted(),
+          timeline: [
+            {
+              id: `EV-${Date.now()}`,
+              timestamp: nowFormatted(),
+              actorName,
+              actorRole,
+              action: `Submitted ${input.priority} Service Request`,
+              tone: input.priority === 'Critical' ? 'danger' : 'info',
+            },
+          ],
+        };
+    const id = newReq.id;
     setServiceRequests((prev) => [newReq, ...prev]);
     recordAuditEvent('CREATE_SERVICE_REQUEST', 'ServiceRequest', id, '—', `${input.priority} · ${input.title}`);
     pushNotification({
@@ -505,57 +584,106 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     return newReq;
   };
 
-  const updateServiceRequestStatus: AppDataContextValue['updateServiceRequestStatus'] = (
+  const updateServiceRequest: AppDataContextValue['updateServiceRequest'] = async (requestId, input) => {
+    const existing = await findServiceRequest(requestId);
+    if (!existing) throw new Error('Service request not found.');
+    const updated = accessToken
+      ? mapBackendServiceRequest(await updateServiceRequestRequest(accessToken, requestId, input))
+      : {...existing, ...input};
+    setServiceRequests((prev) => prev.map((sr) => (sr.id === requestId ? updated : sr)));
+    recordAuditEvent('UPDATE_SERVICE_REQUEST', 'ServiceRequest', requestId, existing.title, updated.title);
+    return updated;
+  };
+
+  const updateServiceRequestStatus: AppDataContextValue['updateServiceRequestStatus'] = async (
     requestId,
     status,
     note,
     assignedTeamId,
   ) => {
-    const existing = serviceRequests.find((sr) => sr.id === requestId);
-    if (!existing) return;
-    setServiceRequests((prev) =>
-      prev.map((sr) =>
-        sr.id === requestId
-          ? {
-              ...sr,
-              status,
-              assignedTeamId: assignedTeamId ?? sr.assignedTeamId,
-              rejectionReason: status === 'Rejected' ? note : sr.rejectionReason,
-              timeline: [
-                ...sr.timeline,
-                {
-                  id: `EV-${Date.now()}`,
-                  timestamp: nowFormatted(),
-                  actorName,
-                  actorRole,
-                  action: `Changed status to ${status}`,
-                  note,
-                  tone: status === 'Rejected' ? 'danger' : status === 'Accepted' ? 'success' : 'info',
-                },
-              ],
-            }
-          : sr,
-      ),
-    );
+    const existing = await findServiceRequest(requestId);
+    if (!existing) throw new Error('Service request not found.');
+    let updated: ServiceRequest;
+    if (accessToken && status === 'Accepted') {
+      updated = mapBackendServiceRequest(
+        await approveServiceRequestRequest(accessToken, requestId, assignedTeamId),
+      );
+    } else if (accessToken && status === 'Rejected') {
+      updated = mapBackendServiceRequest(await rejectServiceRequestRequest(accessToken, requestId, note ?? ''));
+    } else if (accessToken) {
+      updated = mapBackendServiceRequest(
+        await updateServiceRequestStatusRequest(accessToken, requestId, status, note, assignedTeamId),
+      );
+    } else {
+      updated = {
+        ...existing,
+        status,
+        assignedTeamId: assignedTeamId ?? existing.assignedTeamId,
+        rejectionReason: status === 'Rejected' ? note : existing.rejectionReason,
+        timeline: [
+          ...existing.timeline,
+          {
+            id: `EV-${Date.now()}`,
+            timestamp: nowFormatted(),
+            actorName,
+            actorRole,
+            action: `Changed status to ${status}`,
+            note,
+            tone: status === 'Rejected' ? 'danger' : status === 'Accepted' ? 'success' : 'info',
+          },
+        ],
+      };
+    }
+    setServiceRequests((prev) => prev.map((sr) => (sr.id === requestId ? updated : sr)));
     recordAuditEvent('UPDATE_SERVICE_REQUEST', 'ServiceRequest', requestId, existing.status, status);
+    return updated;
   };
 
-  const convertRequestToWorkOrder: AppDataContextValue['convertRequestToWorkOrder'] = (requestId, options) => {
-    const sr = serviceRequests.find((r) => r.id === requestId);
+  const archiveServiceRequest: AppDataContextValue['archiveServiceRequest'] = async (requestId) => {
+    const existing = await findServiceRequest(requestId);
+    if (!existing) throw new Error('Service request not found.');
+    if (accessToken) await archiveServiceRequestRequest(accessToken, requestId);
+    setServiceRequests((prev) => prev.filter((request) => request.id !== requestId));
+    recordAuditEvent('ARCHIVE_SERVICE_REQUEST', 'ServiceRequest', requestId, existing.status, 'Closed');
+  };
+
+  const convertRequestToWorkOrder: AppDataContextValue['convertRequestToWorkOrder'] = async (requestId, options) => {
+    const sr = await findServiceRequest(requestId);
     if (!sr) return null;
     if (sr.linkedWorkOrderId) {
       return workOrders.find((w) => w.id === sr.linkedWorkOrderId) ?? null;
     }
 
-    const woId = `WO-2026-${426 + workOrders.length}`;
-    const start = options?.scheduledStart ?? '10:00';
+    const conversion = accessToken
+      ? await convertServiceRequestRequest(accessToken, requestId, {
+          workOrderType: options?.type,
+          scheduledDate: options?.scheduledDate,
+          scheduledStart: options?.scheduledStart,
+        })
+      : null;
+    if (accessToken && conversion) {
+      const persistedWorkOrder = mapBackendWorkOrder(await getWorkOrderRequest(accessToken, conversion.work_order_id));
+      const updatedRequest = mapBackendServiceRequest(conversion.service_request);
+      setWorkOrders((prev) => [
+        persistedWorkOrder,
+        ...prev.filter((workOrder) => workOrder.id !== persistedWorkOrder.id),
+      ]);
+      setServiceRequests((prev) => prev.map((item) => (item.id === sr.id ? updatedRequest : item)));
+      recordAuditEvent('CONVERT_SR_TO_WO', 'ServiceRequest', sr.id, sr.status, `Converted -> ${persistedWorkOrder.id}`);
+      return persistedWorkOrder;
+    }
+    const backendRequest: ServiceRequest | null = conversion
+      ? mapBackendServiceRequest(conversion.service_request)
+      : null;
+    const woId = conversion?.work_order_id ?? `WO-2026-${426 + workOrders.length}`;
+    const start = conversion?.scheduled_start ?? options?.scheduledStart ?? '10:00';
     const newWo: WorkOrder = {
       id: woId,
       orgId: sr.orgId,
       sourceRequestId: sr.id,
       title: sr.title,
       description: sr.description,
-      type: options?.type ?? (sr.priority === 'Critical' ? 'Emergency' : 'Corrective'),
+      type: conversion?.work_order_type ?? options?.type ?? (sr.priority === 'Critical' ? 'Emergency' : 'Corrective'),
       category: sr.category,
       customerId: sr.customerId,
       locationId: sr.locationId,
@@ -563,7 +691,7 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
       assignedTeamId: sr.assignedTeamId,
       priority: sr.priority,
       status: 'Open',
-      scheduledDate: options?.scheduledDate ?? '2026-12-05',
+      scheduledDate: conversion?.scheduled_date ?? options?.scheduledDate ?? '2026-12-05',
       scheduledStart: start,
       scheduledEnd: addHoursToTime(start, 2),
       estimatedDurationHours: 2,
@@ -592,7 +720,7 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     setServiceRequests((prev) =>
       prev.map((item) =>
         item.id === sr.id
-          ? {
+          ? backendRequest ?? {
               ...item,
               status: 'Converted to WO',
               linkedWorkOrderId: woId,
@@ -615,7 +743,19 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     return newWo;
   };
 
-  const createWorkOrder: AppDataContextValue['createWorkOrder'] = (input) => {
+  const createWorkOrder: AppDataContextValue['createWorkOrder'] = async (input) => {
+    if (accessToken) {
+      const workOrder = mapBackendWorkOrder(
+        await createWorkOrderRequest(accessToken, {
+          ...input,
+          companyId: input.companyId ?? customers.find((customer) => customer.id === input.customerId)?.orgId ?? currentUser?.orgId,
+          assignedTeamId: input.assignedTeamId ?? technicians.find((tech) => tech.id === input.assignedTechId)?.teamId,
+        }),
+      );
+      setWorkOrders((prev) => [workOrder, ...prev.filter((item) => item.id !== workOrder.id)]);
+      recordAuditEvent('CREATE_WORK_ORDER', 'WorkOrder', workOrder.id, '—', workOrder.status);
+      return workOrder;
+    }
     const id = `WO-2026-${426 + workOrders.length}`;
     const tech = technicians.find((t) => t.id === input.assignedTechId);
     const status: WorkOrderStatus = tech ? 'Assigned' : 'Open';
@@ -659,9 +799,21 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     return newWo;
   };
 
-  const updateWorkOrderStatus: AppDataContextValue['updateWorkOrderStatus'] = (woId, status, reason) => {
-    const existing = workOrders.find((w) => w.id === woId);
-    if (!existing) return;
+  const updateWorkOrderStatus: AppDataContextValue['updateWorkOrderStatus'] = async (woId, status, reason) => {
+    const existing = await findWorkOrder(woId);
+    if (!existing) throw new Error('Work order not found.');
+    if (accessToken) {
+      if (status === 'Cancelled') {
+        await archiveWorkOrderRequest(accessToken, woId);
+        setWorkOrders((prev) => prev.filter((item) => item.id !== woId));
+        recordAuditEvent('WORK_ORDER_STATUS_UPDATE', 'WorkOrder', woId, existing.status, 'Cancelled');
+        return;
+      }
+      const updated = mapBackendWorkOrder(await updateWorkOrderStatusRequest(accessToken, woId, status, reason));
+      setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+      recordAuditEvent('WORK_ORDER_STATUS_UPDATE', 'WorkOrder', woId, existing.status, updated.status);
+      return;
+    }
     setWorkOrders((prev) =>
       prev.map((w) =>
         w.id === woId
@@ -691,6 +843,54 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
       ),
     );
     recordAuditEvent('WORK_ORDER_STATUS_UPDATE', 'WorkOrder', woId, existing.status, status);
+  };
+
+  const updateWorkOrderPriority: AppDataContextValue['updateWorkOrderPriority'] = async (woId, priority) => {
+    const existing = await findWorkOrder(woId);
+    if (!existing) throw new Error('Work order not found.');
+    if (accessToken) {
+      const updated = mapBackendWorkOrder(await updateWorkOrderPriorityRequest(accessToken, woId, priority));
+      setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+      return;
+    }
+    setWorkOrders((prev) => prev.map((item) => (item.id === woId ? {...item, priority} : item)));
+  };
+
+  const archiveWorkOrder: AppDataContextValue['archiveWorkOrder'] = async (woId) => {
+    const existing = await findWorkOrder(woId);
+    if (!existing) throw new Error('Work order not found.');
+    if (accessToken) await archiveWorkOrderRequest(accessToken, woId);
+    setWorkOrders((prev) => prev.filter((item) => item.id !== woId));
+    recordAuditEvent('ARCHIVE_WORK_ORDER', 'WorkOrder', woId, existing.status, 'Cancelled');
+  };
+
+  const getWorkOrderHistory: AppDataContextValue['getWorkOrderHistory'] = async (woId) => {
+    if (accessToken) return getWorkOrderHistoryRequest(accessToken, woId);
+    const workOrder = await findWorkOrder(woId);
+    if (!workOrder) throw new Error('Work order not found.');
+    return workOrder.timeline;
+  };
+
+  const getWorkOrderAssignments: AppDataContextValue['getWorkOrderAssignments'] = async (woId) => {
+    if (!accessToken) return [];
+    return listWorkOrderAssignmentsRequest(accessToken, woId);
+  };
+
+  const removeWorkOrderAssignment: AppDataContextValue['removeWorkOrderAssignment'] = async (woId, assignmentId) => {
+    if (!accessToken) throw new Error('Work order assignment changes require an authenticated backend session.');
+    await removeWorkOrderAssignmentRequest(accessToken, woId, assignmentId);
+    const refreshed = mapBackendWorkOrder(await getWorkOrderRequest(accessToken, woId));
+    setWorkOrders((prev) => prev.map((item) => (item.id === woId ? refreshed : item)));
+  };
+
+  const addWorkOrderAttachment: AppDataContextValue['addWorkOrderAttachment'] = async (woId, file) => {
+    if (!accessToken) throw new Error('Work order attachments require an authenticated backend session.');
+    return addWorkOrderAttachmentRequest(accessToken, woId, file);
+  };
+
+  const getWorkOrderAttachments: AppDataContextValue['getWorkOrderAttachments'] = async (woId) => {
+    if (!accessToken) return [];
+    return listWorkOrderAttachmentsRequest(accessToken, woId);
   };
 
   const checkDispatchConflicts: AppDataContextValue['checkDispatchConflicts'] = (
@@ -745,7 +945,7 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     return {hasConflict: warnings.length > 0, warnings};
   };
 
-  const assignWorkOrder: AppDataContextValue['assignWorkOrder'] = (
+  const assignWorkOrder: AppDataContextValue['assignWorkOrder'] = async (
     woId,
     techId,
     scheduledDate,
@@ -753,8 +953,22 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     scheduledEnd,
   ) => {
     const tech = technicians.find((t) => t.id === techId);
-    const existing = workOrders.find((w) => w.id === woId);
-    if (!tech || !existing) return;
+    const existing = await findWorkOrder(woId);
+    if (!tech || !existing) throw new Error('Work order or technician not found.');
+    if (accessToken) {
+      await addWorkOrderAssignment(accessToken, woId, techId);
+      const updated = mapBackendWorkOrder(
+        await updateWorkOrderRequest(accessToken, woId, {
+          assignedTeamId: tech.teamId,
+          scheduledDate,
+          scheduledStart,
+          estimatedDurationHours: Math.max(0.01, (toMinutes(scheduledEnd) - toMinutes(scheduledStart)) / 60),
+        }),
+      );
+      setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+      recordAuditEvent('DISPATCH_ASSIGN_WO', 'WorkOrder', woId, existing.assignedTechId ?? 'Unassigned', tech.name);
+      return;
+    }
     setWorkOrders((prev) =>
       prev.map((w) =>
         w.id === woId
@@ -802,8 +1016,22 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     });
   };
 
-  const addWorkLog: AppDataContextValue['addWorkLog'] = (woId, note) => {
+  const addWorkLog: AppDataContextValue['addWorkLog'] = async (woId, note) => {
     if (!note.trim()) return;
+    const existing = await findWorkOrder(woId);
+    if (!existing) throw new Error('Work order not found.');
+    if (accessToken) {
+      const updated = mapBackendWorkOrder(await updateWorkOrderRequest(accessToken, woId, {
+        workLogs: [...existing.workLogs, {
+          id: `WL-${Date.now()}`,
+          timestamp: new Date().toTimeString().slice(0, 5),
+          note: note.trim(),
+          author: actorName,
+        }],
+      }));
+      setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+      return;
+    }
     setWorkOrders((prev) =>
       prev.map((w) =>
         w.id === woId
@@ -824,7 +1052,17 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     );
   };
 
-  const toggleWorkOrderChecklist: AppDataContextValue['toggleWorkOrderChecklist'] = (woId, checklistId) => {
+  const toggleWorkOrderChecklist: AppDataContextValue['toggleWorkOrderChecklist'] = async (woId, checklistId) => {
+    const existing = await findWorkOrder(woId);
+    if (!existing) throw new Error('Work order not found.');
+    const checklist = existing.checklist.map((item) =>
+      item.id === checklistId ? {...item, checked: !item.checked} : item,
+    );
+    if (accessToken) {
+      const updated = mapBackendWorkOrder(await updateWorkOrderRequest(accessToken, woId, {checklist}));
+      setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+      return;
+    }
     setWorkOrders((prev) =>
       prev.map((w) =>
         w.id === woId
@@ -839,7 +1077,15 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     );
   };
 
-  const addWorkOrderPart: AppDataContextValue['addWorkOrderPart'] = (woId, part) => {
+  const addWorkOrderPart: AppDataContextValue['addWorkOrderPart'] = async (woId, part) => {
+    const existing = await findWorkOrder(woId);
+    if (!existing) throw new Error('Work order not found.');
+    const partsUsed = [...existing.partsUsed, {id: `PU-${Date.now()}`, ...part}];
+    if (accessToken) {
+      const updated = mapBackendWorkOrder(await updateWorkOrderRequest(accessToken, woId, {partsUsed}));
+      setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+      return;
+    }
     setWorkOrders((prev) =>
       prev.map((w) =>
         w.id === woId
@@ -1035,18 +1281,52 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     return loc;
   };
 
-  const createAsset: AppDataContextValue['createAsset'] = (input) => {
-    const id = `AST-2026-0${308 + assets.length}`;
-    const asset: Asset = {
-      id,
-      orgId: 'ORG-2026-001',
-      documents: [],
-      maintenanceHistory: [],
-      ...input,
-    };
+  const createAsset: AppDataContextValue['createAsset'] = async (input) => {
+    const customer = customers.find((item) => item.id === input.customerId);
+    const asset: Asset = accessToken
+      ? mapBackendAsset(await createAssetRequest(accessToken, {
+          ...input,
+          ...(customer ? {company_id: customer.orgId} : {}),
+        }))
+      : {
+          id: `AST-2026-0${308 + assets.length}`,
+          orgId: 'ORG-2026-001',
+          documents: [],
+          maintenanceHistory: [],
+          ...input,
+        };
     setAssets((prev) => [asset, ...prev]);
-    recordAuditEvent('CREATE_ASSET', 'Asset', id, '—', input.name);
+    recordAuditEvent('CREATE_ASSET', 'Asset', asset.id, '—', input.name);
     return asset;
+  };
+
+  const updateAsset: AppDataContextValue['updateAsset'] = async (assetId, input) => {
+    const existing = assets.find((item) => item.id === assetId);
+    if (!existing) throw new Error('Asset not found.');
+    const updated = accessToken
+      ? mapBackendAsset(await updateAssetRequest(accessToken, assetId, input))
+      : {...existing, ...input};
+    setAssets((prev) => prev.map((item) => (item.id === assetId ? updated : item)));
+    recordAuditEvent('UPDATE_ASSET', 'Asset', assetId, existing.name, updated.name);
+    return updated;
+  };
+
+  const updateAssetStatus: AppDataContextValue['updateAssetStatus'] = async (assetId, status) => {
+    const existing = assets.find((item) => item.id === assetId);
+    if (!existing) throw new Error('Asset not found.');
+    const updated = accessToken
+      ? mapBackendAsset(await updateAssetStatusRequest(accessToken, assetId, status))
+      : {...existing, status};
+    setAssets((prev) => prev.map((item) => (item.id === assetId ? updated : item)));
+    recordAuditEvent('UPDATE_ASSET_STATUS', 'Asset', assetId, existing.status, status);
+  };
+
+  const archiveAsset: AppDataContextValue['archiveAsset'] = async (assetId) => {
+    const existing = assets.find((item) => item.id === assetId);
+    if (!existing) throw new Error('Asset not found.');
+    if (accessToken) await archiveAssetRequest(accessToken, assetId);
+    setAssets((prev) => prev.filter((item) => item.id !== assetId));
+    recordAuditEvent('ARCHIVE_ASSET', 'Asset', assetId, existing.status, 'Archived');
   };
 
   const createTeam: AppDataContextValue['createTeam'] = (input) => {
@@ -1282,10 +1562,20 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
         integrations,
         orgSettings,
         createServiceRequest,
+        updateServiceRequest,
         updateServiceRequestStatus,
+        archiveServiceRequest,
         convertRequestToWorkOrder,
         createWorkOrder,
         updateWorkOrderStatus,
+        getWorkOrder,
+        updateWorkOrderPriority,
+        archiveWorkOrder,
+        getWorkOrderHistory,
+        getWorkOrderAssignments,
+        removeWorkOrderAssignment,
+        addWorkOrderAttachment,
+        getWorkOrderAttachments,
         checkDispatchConflicts,
         assignWorkOrder,
         addWorkLog,
@@ -1299,6 +1589,9 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
         archiveCustomer,
         createServiceLocation,
         createAsset,
+        updateAsset,
+        updateAssetStatus,
+        archiveAsset,
         createTeam,
         createPmPlan,
         togglePmPlanStatus,

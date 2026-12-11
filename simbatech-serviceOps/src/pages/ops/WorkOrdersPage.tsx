@@ -28,6 +28,7 @@ export const WorkOrdersPage: React.FC = () => {
   const pageSize = 8;
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [type, setType] = useState<WorkOrderType>('Corrective');
@@ -90,26 +91,31 @@ export const WorkOrdersPage: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = createWorkOrder({
-      title,
-      description,
-      type,
-      category,
-      customerId,
-      locationId: locationId || customerLocs[0]?.id || 'LOC-01',
-      assetId: assetId || undefined,
-      priority,
-      scheduledDate,
-      scheduledStart,
-      estimatedDurationHours: duration,
-      assignedTechId: assignedTechId || undefined,
-    });
-    setCreateOpen(false);
-    setTitle('');
-    setDescription('');
-    navigate(`/work-orders/${created.id}`);
+    setCreateError('');
+    try {
+      const created = await createWorkOrder({
+        title,
+        description,
+        type,
+        category,
+        customerId,
+        locationId: locationId || customerLocs[0]?.id || 'LOC-01',
+        assetId: assetId || undefined,
+        priority,
+        scheduledDate,
+        scheduledStart,
+        estimatedDurationHours: duration,
+        assignedTechId: assignedTechId || undefined,
+      });
+      setCreateOpen(false);
+      setTitle('');
+      setDescription('');
+      navigate(`/work-orders/${created.id}`);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Unable to create work order.');
+    }
   };
 
   return (
@@ -296,6 +302,11 @@ export const WorkOrdersPage: React.FC = () => {
         subtitle="Create a direct field work order or schedule preventive/corrective maintenance."
         maxWidth="max-w-xl"
       >
+        {createError ? (
+          <div role="alert" className="mb-3 p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+            {createError}
+          </div>
+        ) : null}
         <form id="create-wo-form" onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <label className="flex flex-col gap-1.5 sm:col-span-2">
             <span className="text-label-md text-on-surface">Work Order Title *</span>

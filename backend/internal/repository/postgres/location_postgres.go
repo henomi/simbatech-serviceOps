@@ -164,19 +164,22 @@ func (r *LocationPostgresRepository) ListLocationAssets(ctx context.Context, com
 		return nil, err
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT data FROM customer_related_records
-		WHERE company_id=$1 AND customer_id=$2 AND resource_type='assets'
-			AND (data->>'location_id'=$3 OR data->>'locationId'=$3)
-		ORDER BY created_at DESC`, location.CompanyID, location.CustomerID, locationID.String())
+		SELECT `+assetColumns+` FROM assets
+		WHERE company_id=$1 AND customer_id=$2 AND location_id=$3 AND archived_at IS NULL
+		ORDER BY created_at DESC`, location.CompanyID, location.CustomerID, locationID)
 	if err != nil {
 		return nil, fmt.Errorf("list location assets: %w", err)
 	}
 	defer rows.Close()
 	assets := make([]json.RawMessage, 0)
 	for rows.Next() {
-		var data []byte
-		if err := rows.Scan(&data); err != nil {
+		asset, err := scanAsset(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan location asset: %w", err)
+		}
+		data, err := json.Marshal(asset)
+		if err != nil {
+			return nil, fmt.Errorf("encode location asset: %w", err)
 		}
 		assets = append(assets, json.RawMessage(data))
 	}

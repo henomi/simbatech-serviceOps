@@ -33,11 +33,15 @@ func main() {
 	defer stop()
 
 	var (
-		authRepo     repository.AuthRepository
-		tenantRepo   repository.TenantRepository
-		customerRepo repository.CustomerRepository
-		locationRepo repository.LocationRepository
-		dbPinger     handler.DBPinger
+		authRepo       repository.AuthRepository
+		tenantRepo     repository.TenantRepository
+		customerRepo   repository.CustomerRepository
+		locationRepo   repository.LocationRepository
+		assetRepo      repository.AssetRepository
+		requestRepo    repository.ServiceRequestRepository
+		workOrderRepo  repository.WorkOrderRepository
+		technicianRepo repository.TechnicianRepository
+		dbPinger       handler.DBPinger
 	)
 
 	if cfg.DatabaseURL != "" {
@@ -57,6 +61,10 @@ func main() {
 		tenantRepo = postgres.NewTenantPostgresRepository(pool)
 		customerRepo = postgres.NewCustomerPostgresRepository(pool)
 		locationRepo = postgres.NewLocationPostgresRepository(pool)
+		assetRepo = postgres.NewAssetPostgresRepository(pool)
+		workOrderRepo = postgres.NewWorkOrderPostgresRepository(pool)
+		requestRepo = postgres.NewServiceRequestPostgresRepository(pool)
+		technicianRepo = postgres.NewTechnicianPostgresRepository(pool)
 		dbPinger = pool
 		logger.Info("connected to PostgreSQL and applied migrations")
 	} else {
@@ -66,10 +74,19 @@ func main() {
 		}
 		memRepo := memory.NewAuthMemoryRepository()
 		memCustomerRepo := memory.NewCustomerMemoryRepository()
+		memLocationRepo := memory.NewLocationMemoryRepository(memCustomerRepo)
+		memAssetRepo := memory.NewAssetMemoryRepository(memCustomerRepo, memLocationRepo)
+		memWorkOrderRepo := memory.NewWorkOrderMemoryRepository()
+		memRequestRepo := memory.NewServiceRequestMemoryRepository(memWorkOrderRepo)
+		memLocationRepo.SetAssetRepository(memAssetRepo)
 		authRepo = memRepo
 		tenantRepo = memRepo
 		customerRepo = memCustomerRepo
-		locationRepo = memory.NewLocationMemoryRepository(memCustomerRepo)
+		locationRepo = memLocationRepo
+		assetRepo = memAssetRepo
+		workOrderRepo = memWorkOrderRepo
+		requestRepo = memRequestRepo
+		technicianRepo = memory.NewTechnicianMemoryRepository()
 		logger.Warn("DATABASE_URL not set; using in-memory repository (non-persistent, development only)")
 	}
 
@@ -86,17 +103,25 @@ func main() {
 
 	tenantSvc := service.NewTenantService(tenantRepo)
 	userSvc := service.NewUserService(authRepo)
-	customerSvc := service.NewCustomerService(customerRepo, locationRepo)
+	customerSvc := service.NewCustomerService(customerRepo, locationRepo, assetRepo, requestRepo, workOrderRepo)
 	locationSvc := service.NewLocationService(locationRepo)
+	assetSvc := service.NewAssetService(assetRepo, requestRepo, workOrderRepo)
+	serviceRequestSvc := service.NewServiceRequestService(requestRepo, customerRepo, locationRepo, assetRepo)
+	workOrderSvc := service.NewWorkOrderService(workOrderRepo, customerRepo, locationRepo, assetRepo)
+	technicianSvc := service.NewTechnicianService(technicianRepo, authRepo, workOrderRepo)
 
 	authHandler := handler.NewAuthHandler(authSvc, logger, cfg.RefreshTokenTTL, cfg.CookieSecure)
 	tenantHandler := handler.NewTenantHandler(tenantSvc, logger)
 	userHandler := handler.NewUserHandler(userSvc, logger)
 	customerHandler := handler.NewCustomerHandler(customerSvc, logger)
 	locationHandler := handler.NewLocationHandler(locationSvc, logger)
+	assetHandler := handler.NewAssetHandler(assetSvc, logger)
+	serviceRequestHandler := handler.NewServiceRequestHandler(serviceRequestSvc, logger)
+	workOrderHandler := handler.NewWorkOrderHandler(workOrderSvc, logger)
+	technicianHandler := handler.NewTechnicianHandler(technicianSvc, logger)
 	healthHandler := handler.NewHealthHandler(dbPinger)
 
-	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, healthHandler, cfg.CORSOrigins, logger)
+	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, assetHandler, serviceRequestHandler, workOrderHandler, technicianHandler, healthHandler, cfg.CORSOrigins, logger)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {Inbox, Plus, Search} from 'lucide-react';
 import {useAuth} from '../../context/AuthContext';
 import {useAppData} from '../../context/AppDataContext';
@@ -15,6 +15,7 @@ export const ServiceRequestsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | ServiceRequestStatus>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | PriorityLevel>('all');
   const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState('');
 
   const [formCustomerId, setFormCustomerId] = useState(customers[0]?.id ?? '');
   const [formLocationId, setFormLocationId] = useState('');
@@ -24,6 +25,14 @@ export const ServiceRequestsPage: React.FC = () => {
   const [formCategory, setFormCategory] = useState('Power Generation');
   const [formPriority, setFormPriority] = useState<PriorityLevel>('High');
   const [formPreferredDate, setFormPreferredDate] = useState('06 Dec 2026');
+
+  useEffect(() => {
+    if (customers.length > 0 && !customers.some((customer) => customer.id === formCustomerId)) {
+      setFormCustomerId(customers[0].id);
+      setFormLocationId('');
+      setFormAssetId('');
+    }
+  }, [customers, formCustomerId]);
 
   const customerLocations = useMemo(
     () => locations.filter((l) => l.customerId === formCustomerId),
@@ -50,24 +59,28 @@ export const ServiceRequestsPage: React.FC = () => {
     });
   }, [serviceRequests, customers, search, statusFilter, priorityFilter]);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const locId = formLocationId || customerLocations[0]?.id || locations[0]?.id || 'LOC-01';
-    const created = createServiceRequest({
-      customerId: formCustomerId,
-      locationId: locId,
-      assetId: formAssetId || undefined,
-      title: formTitle,
-      description: formDescription,
-      category: formCategory,
-      priority: formPriority,
-      preferredDate: formPreferredDate,
-      source: 'Dispatcher Intake',
-    });
-    setCreateOpen(false);
-    setFormTitle('');
-    setFormDescription('');
-    navigate(`/service-requests/${created.id}`);
+    setCreateError('');
+    try {
+      const created = await createServiceRequest({
+        customerId: formCustomerId,
+        locationId: formLocationId || customerLocations[0]?.id || '',
+        assetId: formAssetId || undefined,
+        title: formTitle,
+        description: formDescription,
+        category: formCategory,
+        priority: formPriority,
+        preferredDate: formPreferredDate,
+        source: 'Dispatcher Intake',
+      });
+      setCreateOpen(false);
+      setFormTitle('');
+      setFormDescription('');
+      navigate(`/service-requests/${created.id}`);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Unable to create service request.');
+    }
   };
 
   return (
@@ -200,7 +213,10 @@ export const ServiceRequestsPage: React.FC = () => {
       {/* Create Service Request Modal */}
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setCreateError('');
+        }}
         title="Create Service Request"
         subtitle="Log a customer issue for triage and work order conversion."
       >
@@ -226,10 +242,12 @@ export const ServiceRequestsPage: React.FC = () => {
           <label className="flex flex-col gap-1.5">
             <span className="text-label-md text-on-surface">Service Location *</span>
             <select
+              required
               value={formLocationId || customerLocations[0]?.id || ''}
               onChange={(e) => setFormLocationId(e.target.value)}
               className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface focus:border-secondary focus:outline-none"
             >
+              <option value="" disabled>Select a service location</option>
               {customerLocations.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
@@ -311,6 +329,11 @@ export const ServiceRequestsPage: React.FC = () => {
             />
           </label>
         </form>
+        {createError ? (
+          <div role="alert" className="mt-4 p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+            {createError}
+          </div>
+        ) : null}
         <div className="mt-5 pt-4 border-t border-outline flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setCreateOpen(false)}>
             Cancel

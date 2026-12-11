@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {Calendar, CheckCircle2, Cpu, Inbox, Plus} from 'lucide-react';
 import {useAuth} from '../../context/AuthContext';
 import {useAppData} from '../../context/AppDataContext';
@@ -35,24 +35,39 @@ export const CustomerDashboardPage: React.FC = () => {
   const [preferredDate, setPreferredDate] = useState('06 Dec 2026');
   const [description, setDescription] = useState('');
   const [submittedBanner, setSubmittedBanner] = useState('');
+  const [submitError, setSubmitError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (myLocations.length > 0 && !myLocations.some((location) => location.id === locationId)) {
+      setLocationId(myLocations[0].id);
+    }
+    if (assetId && !myAssets.some((asset) => asset.id === assetId)) {
+      setAssetId(myAssets[0]?.id ?? '');
+    }
+  }, [myAssets, myLocations, assetId, locationId]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = createServiceRequest({
-      customerId: custId,
-      locationId: locationId || myLocations[0]?.id || 'LOC-01',
-      assetId: assetId || undefined,
-      title,
-      description,
-      category,
-      priority,
-      preferredDate,
-      source: 'Customer Portal',
-    });
-    setSubmitOpen(false);
-    setTitle('');
-    setDescription('');
-    setSubmittedBanner(`Service Request ${created.id} submitted to Simbatech Dispatch.`);
+    setSubmitError('');
+    try {
+      const created = await createServiceRequest({
+        customerId: custId,
+        locationId: locationId || myLocations[0]?.id || '',
+        assetId: assetId || undefined,
+        title,
+        description,
+        category,
+        priority,
+        preferredDate,
+        source: 'Customer Portal',
+      });
+      setSubmitOpen(false);
+      setTitle('');
+      setDescription('');
+      setSubmittedBanner(`Service Request ${created.id} submitted to Simbatech Dispatch.`);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Unable to submit service request.');
+    }
   };
 
   return (
@@ -178,9 +193,11 @@ export const CustomerDashboardPage: React.FC = () => {
             <span className="text-label-md text-on-surface">Branch / Service Location *</span>
             <select
               value={locationId}
+              required
               onChange={(e) => setLocationId(e.target.value)}
               className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface"
             >
+              <option value="" disabled>Select a service location</option>
               {myLocations.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
@@ -259,6 +276,11 @@ export const CustomerDashboardPage: React.FC = () => {
             />
           </label>
         </form>
+        {submitError ? (
+          <div role="alert" className="mt-4 p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+            {submitError}
+          </div>
+        ) : null}
         <div className="mt-5 pt-4 border-t border-outline flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setSubmitOpen(false)}>
             Cancel

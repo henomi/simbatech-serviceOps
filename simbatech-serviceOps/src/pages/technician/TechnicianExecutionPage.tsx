@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {ArrowLeft, Camera, CheckCircle2, Plus} from 'lucide-react';
 import {useAuth} from '../../context/AuthContext';
 import {useAppData} from '../../context/AppDataContext';
@@ -6,9 +6,10 @@ import {useRouter} from '../../context/RouterContext';
 import {Button, Card, Modal, StatusBadge} from '../../components/ui/Primitives';
 
 export const TechnicianExecutionPage: React.FC = () => {
-  const {formatCurrency} = useAuth();
+  const {formatCurrency, accessToken} = useAuth();
   const {
     workOrders,
+    getWorkOrder,
     customers,
     addWorkLog,
     toggleWorkOrderChecklist,
@@ -17,7 +18,7 @@ export const TechnicianExecutionPage: React.FC = () => {
   } = useAppData();
   const {params, navigate} = useRouter();
 
-  const wo = workOrders.find((w) => w.id === params.id) ?? workOrders[0];
+  const wo = workOrders.find((w) => w.id === params.id);
   const cust = customers.find((c) => c.id === wo?.customerId);
 
   const [diagnosis, setDiagnosis] = useState(
@@ -42,11 +43,22 @@ export const TechnicianExecutionPage: React.FC = () => {
   const [partQty, setPartQty] = useState(1);
   const [partCost, setPartCost] = useState(1200);
   const [submittedReportId, setSubmittedReportId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    if (!accessToken || !params.id) return;
+    getWorkOrder(params.id).catch((error: unknown) => {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load work order.');
+    });
+  }, [accessToken, params.id]);
 
   if (!wo) {
     return (
       <div className="p-6">
-        <p className="text-body-md text-on-surface-muted">Work order not found.</p>
+        <p role={loadError ? 'alert' : undefined} className="text-body-md text-on-surface-muted">
+          {loadError || 'Work order not found.'}
+        </p>
       </div>
     );
   }
@@ -69,6 +81,11 @@ export const TechnicianExecutionPage: React.FC = () => {
 
   return (
     <div className="p-4 lg:p-6 max-w-4xl mx-auto flex flex-col gap-4">
+      {actionError ? (
+        <div role="alert" className="p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+          {actionError}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button size="sm" variant="ghost" onClick={() => navigate(`/technician/work-orders/${wo.id}`)}>
           <ArrowLeft className="w-4 h-4" />
@@ -175,7 +192,11 @@ export const TechnicianExecutionPage: React.FC = () => {
                   <input
                     type="checkbox"
                     checked={item.checked}
-                    onChange={() => toggleWorkOrderChecklist(wo.id, item.id)}
+                    onChange={() => {
+                      void toggleWorkOrderChecklist(wo.id, item.id).catch((error: unknown) => {
+                        setActionError(error instanceof Error ? error.message : 'Unable to update checklist.');
+                      });
+                    }}
                     className="w-4 h-4 rounded-xs border-outline-strong text-secondary"
                   />
                   <span className="text-body-sm text-on-surface">{item.label}</span>
@@ -274,10 +295,14 @@ export const TechnicianExecutionPage: React.FC = () => {
             </Button>
             <Button
               variant="primary"
-              onClick={() => {
-                addWorkLog(wo.id, logNote);
-                setLogNote('');
-                setLogModalOpen(false);
+              onClick={async () => {
+                try {
+                  await addWorkLog(wo.id, logNote);
+                  setLogNote('');
+                  setLogModalOpen(false);
+                } catch (error) {
+                  setActionError(error instanceof Error ? error.message : 'Unable to add work log.');
+                }
               }}
             >
               Save Log
@@ -324,14 +349,19 @@ export const TechnicianExecutionPage: React.FC = () => {
           </Button>
           <Button
             variant="primary"
-            onClick={() => {
+            onClick={async () => {
               if (partName.trim()) {
-                addWorkOrderPart(wo.id, {
-                  sku: partSku || 'PRT-MISC',
-                  name: partName,
-                  quantity: partQty,
-                  unitCostEtb: partCost,
-                });
+                try {
+                  await addWorkOrderPart(wo.id, {
+                    sku: partSku || 'PRT-MISC',
+                    name: partName,
+                    quantity: partQty,
+                    unitCostEtb: partCost,
+                  });
+                } catch (error) {
+                  setActionError(error instanceof Error ? error.message : 'Unable to record part.');
+                  return;
+                }
               }
               setPartSku('');
               setPartName('');

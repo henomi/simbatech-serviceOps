@@ -9,7 +9,7 @@ import (
 	"github.com/henomi/simbatech-serviceOps.git/internal/service"
 )
 
-// NewRouter wires health, auth, tenant, and user routes with middleware.
+// NewRouter wires API routes with authentication, CORS, logging, and recovery middleware.
 func NewRouter(
 	authSvc *service.AuthService,
 	authHandler *handler.AuthHandler,
@@ -17,6 +17,10 @@ func NewRouter(
 	userHandler *handler.UserHandler,
 	customerHandler *handler.CustomerHandler,
 	locationHandler *handler.LocationHandler,
+	assetHandler *handler.AssetHandler,
+	serviceRequestHandler *handler.ServiceRequestHandler,
+	workOrderHandler *handler.WorkOrderHandler,
+	technicianHandler *handler.TechnicianHandler,
 	healthHandler *handler.HealthHandler,
 	corsOrigins []string,
 	logger *slog.Logger,
@@ -72,6 +76,54 @@ func NewRouter(
 	mux.Handle("PATCH /api/v1/locations/{id}", authenticate(http.HandlerFunc(locationHandler.UpdateLocation)))
 	mux.Handle("DELETE /api/v1/locations/{id}", authenticate(http.HandlerFunc(locationHandler.ArchiveLocation)))
 	mux.Handle("GET /api/v1/locations/{id}/assets", authenticate(http.HandlerFunc(locationHandler.ListLocationAssets)))
+
+	mux.Handle("POST /api/v1/assets", authenticate(http.HandlerFunc(assetHandler.CreateAsset)))
+	mux.Handle("GET /api/v1/assets", authenticate(http.HandlerFunc(assetHandler.ListAssets)))
+	mux.Handle("GET /api/v1/assets/{id}", authenticate(http.HandlerFunc(assetHandler.GetAsset)))
+	mux.Handle("PATCH /api/v1/assets/{id}", authenticate(http.HandlerFunc(assetHandler.UpdateAsset)))
+	mux.Handle("DELETE /api/v1/assets/{id}", authenticate(http.HandlerFunc(assetHandler.ArchiveAsset)))
+	mux.Handle("GET /api/v1/assets/{id}/history", authenticate(http.HandlerFunc(assetHandler.ListAssetHistory)))
+	mux.Handle("GET /api/v1/assets/{id}/work-orders", authenticate(http.HandlerFunc(assetHandler.ListAssetWorkOrders)))
+	mux.Handle("GET /api/v1/assets/{id}/service-requests", authenticate(http.HandlerFunc(assetHandler.ListAssetServiceRequests)))
+	mux.Handle("PATCH /api/v1/assets/{id}/status", authenticate(http.HandlerFunc(assetHandler.UpdateAssetStatus)))
+
+	mux.Handle("POST /api/v1/service-requests", authenticate(http.HandlerFunc(serviceRequestHandler.CreateServiceRequest)))
+	mux.Handle("GET /api/v1/service-requests", authenticate(http.HandlerFunc(serviceRequestHandler.ListServiceRequests)))
+	mux.Handle("GET /api/v1/service-requests/{id}", authenticate(http.HandlerFunc(serviceRequestHandler.GetServiceRequest)))
+	mux.Handle("PATCH /api/v1/service-requests/{id}", authenticate(http.HandlerFunc(serviceRequestHandler.UpdateServiceRequest)))
+	mux.Handle("DELETE /api/v1/service-requests/{id}", authenticate(http.HandlerFunc(serviceRequestHandler.ArchiveServiceRequest)))
+	mux.Handle("PATCH /api/v1/service-requests/{id}/status", authenticate(http.HandlerFunc(serviceRequestHandler.UpdateServiceRequestStatus)))
+	mux.Handle("POST /api/v1/service-requests/{id}/approve", authenticate(http.HandlerFunc(serviceRequestHandler.ApproveServiceRequest)))
+	mux.Handle("POST /api/v1/service-requests/{id}/reject", authenticate(http.HandlerFunc(serviceRequestHandler.RejectServiceRequest)))
+	mux.Handle("POST /api/v1/service-requests/{id}/convert", authenticate(http.HandlerFunc(serviceRequestHandler.ConvertServiceRequest)))
+	mux.Handle("GET /api/v1/service-requests/{id}/history", authenticate(http.HandlerFunc(serviceRequestHandler.ListServiceRequestHistory)))
+
+	mux.Handle("POST /api/v1/work-orders", authenticate(http.HandlerFunc(workOrderHandler.CreateWorkOrder)))
+	mux.Handle("GET /api/v1/work-orders", authenticate(http.HandlerFunc(workOrderHandler.ListWorkOrders)))
+	mux.Handle("GET /api/v1/work-orders/{id}", authenticate(http.HandlerFunc(workOrderHandler.GetWorkOrder)))
+	mux.Handle("PATCH /api/v1/work-orders/{id}", authenticate(http.HandlerFunc(workOrderHandler.UpdateWorkOrder)))
+	mux.Handle("DELETE /api/v1/work-orders/{id}", authenticate(http.HandlerFunc(workOrderHandler.ArchiveWorkOrder)))
+	mux.Handle("PATCH /api/v1/work-orders/{id}/status", authenticate(http.HandlerFunc(workOrderHandler.UpdateWorkOrderStatus)))
+	mux.Handle("PATCH /api/v1/work-orders/{id}/priority", authenticate(http.HandlerFunc(workOrderHandler.UpdateWorkOrderPriority)))
+	mux.Handle("POST /api/v1/work-orders/{id}/assignments", authenticate(http.HandlerFunc(workOrderHandler.AddAssignment)))
+	mux.Handle("GET /api/v1/work-orders/{id}/assignments", authenticate(http.HandlerFunc(workOrderHandler.ListAssignments)))
+	mux.Handle("DELETE /api/v1/work-orders/{id}/assignments/{assignmentId}", authenticate(http.HandlerFunc(workOrderHandler.RemoveAssignment)))
+	mux.Handle("GET /api/v1/work-orders/{id}/history", authenticate(http.HandlerFunc(workOrderHandler.ListHistory)))
+	mux.Handle("POST /api/v1/work-orders/{id}/attachments", authenticate(http.HandlerFunc(workOrderHandler.AddAttachment)))
+	mux.Handle("GET /api/v1/work-orders/{id}/attachments", authenticate(http.HandlerFunc(workOrderHandler.ListAttachments)))
+
+	if technicianHandler != nil {
+		mux.Handle("POST /api/v1/technicians", authenticate(http.HandlerFunc(technicianHandler.CreateTechnician)))
+		mux.Handle("GET /api/v1/technicians", authenticate(http.HandlerFunc(technicianHandler.ListTechnicians)))
+		mux.Handle("GET /api/v1/technicians/{id}", authenticate(http.HandlerFunc(technicianHandler.GetTechnician)))
+		mux.Handle("PATCH /api/v1/technicians/{id}", authenticate(http.HandlerFunc(technicianHandler.UpdateTechnician)))
+		mux.Handle("DELETE /api/v1/technicians/{id}", authenticate(http.HandlerFunc(technicianHandler.DeactivateTechnician)))
+		mux.Handle("GET /api/v1/technicians/{id}/work-orders", authenticate(http.HandlerFunc(technicianHandler.GetTechnicianWorkOrders)))
+		mux.Handle("GET /api/v1/technicians/{id}/availability", authenticate(http.HandlerFunc(technicianHandler.GetAvailability)))
+		mux.Handle("PUT /api/v1/technicians/{id}/availability", authenticate(http.HandlerFunc(technicianHandler.UpdateAvailability)))
+		mux.Handle("GET /api/v1/technicians/{id}/performance", authenticate(http.HandlerFunc(technicianHandler.GetPerformance)))
+		mux.Handle("PATCH /api/v1/technicians/{id}/location", authenticate(http.HandlerFunc(technicianHandler.UpdateLocation)))
+	}
 
 	var root http.Handler = mux
 	root = middleware.CORS(corsOrigins)(root)

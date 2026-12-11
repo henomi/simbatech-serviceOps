@@ -1,9 +1,10 @@
-import React, {useState} from 'react';
-import {ArrowLeft, Building2, CheckCircle2, Cpu, HardHat, MapPin, Plus} from 'lucide-react';
+import React, {useEffect, useState} from 'react';
+import {ArrowLeft, Building2, CheckCircle2, Cpu, HardHat, MapPin, Plus, Trash2} from 'lucide-react';
 import {useAuth} from '../../context/AuthContext';
 import {useAppData} from '../../context/AppDataContext';
 import {useRouter} from '../../context/RouterContext';
-import {WorkOrderStatus} from '../../types/domain';
+import {WorkOrder, WorkOrderStatus} from '../../types/domain';
+import {BackendWorkOrderAssignment, BackendWorkOrderAttachment} from '../../api/workOrders';
 import {
   ActivityTimeline,
   Button,
@@ -27,9 +28,17 @@ const LIFECYCLE_STEPS: WorkOrderStatus[] = [
 ];
 
 export const WorkOrderDetailPage: React.FC = () => {
-  const {formatCurrency, hasPermission} = useAuth();
+  const {formatCurrency, hasPermission, accessToken} = useAuth();
   const {
     workOrders,
+    getWorkOrder,
+    updateWorkOrderPriority,
+    archiveWorkOrder,
+    getWorkOrderHistory,
+    getWorkOrderAssignments,
+    removeWorkOrderAssignment,
+    addWorkOrderAttachment,
+    getWorkOrderAttachments,
     customers,
     locations,
     assets,
@@ -42,18 +51,82 @@ export const WorkOrderDetailPage: React.FC = () => {
   } = useAppData();
   const {params, navigate} = useRouter();
 
-  const wo = workOrders.find((w) => w.id === params.id) ?? workOrders[0];
+  const wo = workOrders.find((w) => w.id === params.id);
   const [newLog, setNewLog] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [historyEvents, setHistoryEvents] = useState<WorkOrder['timeline']>([]);
+  const [assignments, setAssignments] = useState<BackendWorkOrderAssignment[]>([]);
+  const [attachments, setAttachments] = useState<BackendWorkOrderAttachment[]>([]);
   const [partModalOpen, setPartModalOpen] = useState(false);
   const [partSku, setPartSku] = useState('');
   const [partName, setPartName] = useState('');
   const [partQty, setPartQty] = useState(1);
   const [partCost, setPartCost] = useState(1500);
 
+  useEffect(() => {
+    if (!accessToken || !params.id) return;
+    let active = true;
+    setLoading(true);
+    getWorkOrder(params.id)
+      .catch((error: unknown) => {
+        if (active) setActionError(error instanceof Error ? error.message : 'Unable to load work order.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, params.id]);
+
+  useEffect(() => {
+    if (!accessToken || !params.id) return;
+    let active = true;
+    Promise.all([
+      getWorkOrderAssignments(params.id),
+      getWorkOrderAttachments(params.id),
+    ])
+      .then(([workOrderAssignments, workOrderAttachments]) => {
+        if (!active) return;
+        setAssignments(workOrderAssignments);
+        setAttachments(workOrderAttachments);
+      })
+      .catch((error: unknown) => {
+        if (active) setActionError(error instanceof Error ? error.message : 'Unable to load work order details.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, params.id]);
+
+  useEffect(() => {
+    if (!accessToken || !params.id) return;
+    let active = true;
+    getWorkOrderHistory(params.id)
+      .then((history) => {
+        if (active) setHistoryEvents(history);
+      })
+      .catch((error: unknown) => {
+        if (active) setActionError(error instanceof Error ? error.message : 'Unable to load work order history.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, params.id, wo?.timeline]);
+
+  const runAction = (action: Promise<void>) => {
+    setActionError('');
+    void action.catch((error: unknown) => {
+      setActionError(error instanceof Error ? error.message : 'Unable to update work order.');
+    });
+  };
+
   if (!wo) {
     return (
       <div className="p-6">
-        <p className="text-body-md text-on-surface-muted">Work order not found.</p>
+        {actionError ? <p role="alert" className="text-body-md text-danger">{actionError}</p> : null}
+        <p className="text-body-md text-on-surface-muted">{loading ? 'Loading work order…' : 'Work order not found.'}</p>
       </div>
     );
   }
@@ -69,8 +142,47 @@ export const WorkOrderDetailPage: React.FC = () => {
 
   const partsTotalEtb = wo.partsUsed.reduce((sum, p) => sum + p.quantity * p.unitCostEtb, 0);
 
+  const handleRemoveAssignment = async (assignmentId: string) => {
+    setActionError('');
+    try {
+      await removeWorkOrderAssignment(wo.id, assignmentId);
+      setAssignments((current) => current.filter((assignment) => assignment.id !== assignmentId));
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to remove technician assignment.');
+    }
+  };
+
+  const handleAttachmentUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setActionError('');
+    try {
+      await addWorkOrderAttachment(wo.id, file);
+      setAttachments(await getWorkOrderAttachments(wo.id));
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to upload attachment.');
+    } finally {
+      event.target.value = '';
+    }
+  };
+
+  const handleArchive = async () => {
+    setActionError('');
+    try {
+      await archiveWorkOrder(wo.id);
+      navigate('/work-orders');
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to cancel work order.');
+    }
+  };
+
   return (
     <div className="p-4 lg:p-6 flex flex-col gap-5">
+      {actionError ? (
+        <div role="alert" className="p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+          {actionError}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button size="sm" variant="ghost" onClick={() => navigate('/work-orders')}>
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -87,6 +199,11 @@ export const WorkOrderDetailPage: React.FC = () => {
               Open in Dispatch
             </Button>
           ) : null}
+          {canEdit && !['Closed', 'Cancelled'].includes(wo.status) ? (
+            <Button size="sm" variant="danger" onClick={() => void handleArchive()}>
+              Cancel Work Order
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -99,7 +216,23 @@ export const WorkOrderDetailPage: React.FC = () => {
               <span className="px-2 py-0.5 rounded-xs bg-primary-tint text-on-primary-tint text-label-sm">
                 {wo.type}
               </span>
-              <PriorityBadge priority={wo.priority} />
+              {canEdit ? (
+                <select
+                  aria-label="Change work order priority"
+                  value={wo.priority}
+                  onChange={(event) => {
+                    setActionError('');
+                    void updateWorkOrderPriority(wo.id, event.target.value as typeof wo.priority).catch((error: unknown) => {
+                      setActionError(error instanceof Error ? error.message : 'Unable to update priority.');
+                    });
+                  }}
+                  className="px-2 py-1 rounded-xs bg-surface border border-outline text-label-sm text-on-surface"
+                >
+                  {(['Critical', 'High', 'Medium', 'Low'] as const).map((priority) => (
+                    <option key={priority} value={priority}>{priority}</option>
+                  ))}
+                </select>
+              ) : <PriorityBadge priority={wo.priority} />}
               <StatusBadge status={wo.status} />
               <StatusBadge status={wo.slaRisk} />
             </div>
@@ -116,7 +249,7 @@ export const WorkOrderDetailPage: React.FC = () => {
                 <select
                   aria-label="Transition work order status"
                   value={wo.status}
-                  onChange={(e) => updateWorkOrderStatus(wo.id, e.target.value as WorkOrderStatus)}
+                  onChange={(e) => runAction(updateWorkOrderStatus(wo.id, e.target.value as WorkOrderStatus))}
                   className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-label-md text-on-surface focus:border-secondary focus:outline-none"
                 >
                   {[...LIFECYCLE_STEPS, 'On Hold', 'Cancelled'].map((st) => (
@@ -127,7 +260,7 @@ export const WorkOrderDetailPage: React.FC = () => {
                 </select>
               ) : null}
               {wo.status === 'Approved' ? (
-                <Button variant="primary" size="sm" onClick={() => updateWorkOrderStatus(wo.id, 'Closed')}>
+                <Button variant="primary" size="sm" onClick={() => runAction(updateWorkOrderStatus(wo.id, 'Closed'))}>
                   Close Work Order
                 </Button>
               ) : null}
@@ -189,7 +322,7 @@ export const WorkOrderDetailPage: React.FC = () => {
                     type="checkbox"
                     checked={item.checked}
                     disabled={!canEdit}
-                    onChange={() => toggleWorkOrderChecklist(wo.id, item.id)}
+                    onChange={() => runAction(toggleWorkOrderChecklist(wo.id, item.id))}
                     className="w-4 h-4 rounded-xs border-outline-strong text-secondary focus:ring-secondary"
                   />
                   <span className={`text-body-sm ${item.checked ? 'text-on-surface line-through opacity-75' : 'text-on-surface'}`}>
@@ -275,10 +408,14 @@ export const WorkOrderDetailPage: React.FC = () => {
             </div>
             {canEdit ? (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  addWorkLog(wo.id, newLog);
-                  setNewLog('');
+                  try {
+                    await addWorkLog(wo.id, newLog);
+                    setNewLog('');
+                  } catch (error) {
+                    setActionError(error instanceof Error ? error.message : 'Unable to add work log.');
+                  }
                 }}
                 className="flex gap-2 pt-2"
               >
@@ -353,10 +490,50 @@ export const WorkOrderDetailPage: React.FC = () => {
 
           <Card className="p-5 flex flex-col gap-4">
             <h2 className="font-headline text-headline-sm text-on-surface">Lifecycle Activity Log</h2>
-            <ActivityTimeline events={wo.timeline} />
+            <ActivityTimeline events={historyEvents.length ? historyEvents : wo.timeline} />
           </Card>
         </div>
       </div>
+
+      <Card className="p-5 flex flex-col gap-3">
+        <h2 className="font-headline text-headline-sm text-on-surface">Assigned Technicians</h2>
+        {assignments.length ? assignments.map((assignment) => (
+          <div key={assignment.id} className="flex items-center justify-between gap-3 text-body-sm">
+            <span className="text-on-surface">{assignment.technician_id}</span>
+            {canEdit ? (
+              <Button size="sm" variant="ghost" onClick={() => void handleRemoveAssignment(assignment.id)}>
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                Remove
+              </Button>
+            ) : null}
+          </div>
+        )) : <p className="text-body-sm text-on-surface-muted">No technicians assigned.</p>}
+      </Card>
+
+      <Card className="p-5 flex flex-col gap-3">
+        <h2 className="font-headline text-headline-sm text-on-surface">Attachments</h2>
+        {attachments.map((attachment) => (
+          <a
+            key={attachment.id}
+            href={`data:${attachment.content_type};base64,${attachment.content_base64 ?? ''}`}
+            download={attachment.file_name}
+            className="text-body-sm text-secondary hover:underline"
+          >
+            {attachment.file_name} ({Math.ceil(attachment.size_bytes / 1024)} KB)
+          </a>
+        ))}
+        {canEdit ? (
+          <label className="flex flex-col gap-1.5 text-label-sm text-on-surface">
+            Upload PDF or image (up to 10 MB)
+            <input
+              type="file"
+              accept="application/pdf,image/png,image/jpeg,image/webp"
+              onChange={handleAttachmentUpload}
+              className="text-body-sm"
+            />
+          </label>
+        ) : null}
+      </Card>
 
       {/* Add Part Modal */}
       <Modal
@@ -367,12 +544,16 @@ export const WorkOrderDetailPage: React.FC = () => {
       >
         <form
           id="wo-part-form"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            addWorkOrderPart(wo.id, {sku: partSku, name: partName, quantity: partQty, unitCostEtb: partCost});
-            setPartSku('');
-            setPartName('');
-            setPartModalOpen(false);
+            try {
+              await addWorkOrderPart(wo.id, {sku: partSku, name: partName, quantity: partQty, unitCostEtb: partCost});
+              setPartSku('');
+              setPartName('');
+              setPartModalOpen(false);
+            } catch (error) {
+              setActionError(error instanceof Error ? error.message : 'Unable to add part.');
+            }
           }}
           className="grid grid-cols-1 sm:grid-cols-2 gap-4"
         >

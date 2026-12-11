@@ -12,7 +12,13 @@ import (
 
 func TestCustomerLifecycleAndTenantIsolation(t *testing.T) {
 	repo := memory.NewCustomerMemoryRepository()
-	svc := NewCustomerService(repo, memory.NewLocationMemoryRepository(repo))
+	locationRepo := memory.NewLocationMemoryRepository(repo)
+	svc := NewCustomerService(
+		repo,
+		locationRepo,
+		memory.NewAssetMemoryRepository(repo, locationRepo),
+		memory.NewServiceRequestMemoryRepository(),
+	)
 	companyID := uuid.New()
 	actor := AccessClaims{UserID: uuid.New(), CompanyID: companyID, Role: domain.RoleAdmin}
 

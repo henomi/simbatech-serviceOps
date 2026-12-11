@@ -1,5 +1,7 @@
 import {Asset, Customer, ServiceLocation, ServiceRequest, WorkOrder} from '../types/domain';
+import {BackendAsset, mapBackendAsset} from './assets';
 import {BackendLocation, mapBackendLocation} from './locations';
+import {BackendServiceRequest, mapBackendServiceRequest} from './serviceRequests';
 
 export interface BackendCustomer extends Omit<Customer, 'orgId'> {
   company_id: string;
@@ -105,11 +107,13 @@ export function getCustomerLocations(accessToken: string, id: string): Promise<S
 }
 
 export function getCustomerAssets(accessToken: string, id: string): Promise<Asset[]> {
-  return request(`/api/v1/customers/${id}/assets`, accessToken);
+  return request<BackendAsset[]>(`/api/v1/customers/${id}/assets`, accessToken)
+    .then((assets) => assets.map(mapBackendAsset));
 }
 
 export function getCustomerServiceRequests(accessToken: string, id: string): Promise<ServiceRequest[]> {
-  return request(`/api/v1/customers/${id}/service-requests`, accessToken);
+  return request<BackendServiceRequest[]>(`/api/v1/customers/${id}/service-requests`, accessToken)
+    .then((requests) => requests.map(mapBackendServiceRequest));
 }
 
 export function getCustomerWorkOrders(accessToken: string, id: string): Promise<WorkOrder[]> {

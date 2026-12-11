@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {Cpu, Plus, Search} from 'lucide-react';
 import {useAuth} from '../../context/AuthContext';
 import {useAppData} from '../../context/AppDataContext';
@@ -7,7 +7,7 @@ import {Button, Card, EmptyState, Modal, StatusBadge} from '../../components/ui/
 
 export const AssetsPage: React.FC = () => {
   const {hasPermission} = useAuth();
-  const {assets, customers, locations, createAsset} = useAppData();
+  const {assets, customers, locations, createAsset, archiveAsset} = useAppData();
   const {navigate} = useRouter();
 
   const [search, setSearch] = useState('');
@@ -23,6 +23,16 @@ export const AssetsPage: React.FC = () => {
   const [customerId, setCustomerId] = useState(customers[0]?.id ?? '');
   const [locationId, setLocationId] = useState('');
   const [warrantyExpiration, setWarrantyExpiration] = useState('31 Dec 2027');
+  const [createError, setCreateError] = useState('');
+  const [archiveTarget, setArchiveTarget] = useState<{id: string; name: string} | null>(null);
+  const [archiveError, setArchiveError] = useState('');
+
+  useEffect(() => {
+    if (customers.length > 0 && !customers.some((customer) => customer.id === customerId)) {
+      setCustomerId(customers[0].id);
+      setLocationId('');
+    }
+  }, [customers, customerId]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -42,27 +52,43 @@ export const AssetsPage: React.FC = () => {
 
   const customerLocs = useMemo(() => locations.filter((l) => l.customerId === customerId), [locations, customerId]);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = createAsset({
-      customerId,
-      locationId: locationId || customerLocs[0]?.id || 'LOC-01',
-      name,
-      category,
-      manufacturer,
-      model,
-      serialNumber,
-      status: 'Active',
-      warrantyStatus: 'Under Warranty',
-      installationDate: '04 Dec 2026',
-      commissioningDate: '04 Dec 2026',
-      warrantyExpiration,
-    });
-    setCreateOpen(false);
-    setName('');
-    setModel('');
-    setSerialNumber('');
-    navigate(`/assets/${created.id}`);
+    setCreateError('');
+    try {
+      const created = await createAsset({
+        customerId,
+        locationId: locationId || customerLocs[0]?.id || '',
+        name,
+        category,
+        manufacturer,
+        model,
+        serialNumber,
+        status: 'Active',
+        warrantyStatus: 'Under Warranty',
+        installationDate: '04 Dec 2026',
+        commissioningDate: '04 Dec 2026',
+        warrantyExpiration,
+      });
+      setCreateOpen(false);
+      setName('');
+      setModel('');
+      setSerialNumber('');
+      navigate(`/assets/${created.id}`);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Unable to register asset.');
+    }
+  };
+
+  const handleArchive = async () => {
+    if (!archiveTarget) return;
+    setArchiveError('');
+    try {
+      await archiveAsset(archiveTarget.id);
+      setArchiveTarget(null);
+    } catch (error) {
+      setArchiveError(error instanceof Error ? error.message : 'Unable to archive asset.');
+    }
   };
 
   return (
@@ -165,9 +191,23 @@ export const AssetsPage: React.FC = () => {
                         <StatusBadge status={a.warrantyStatus} />
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button size="sm" variant="secondary" onClick={() => navigate(`/assets/${a.id}`)}>
-                          Open Profile
-                        </Button>
+                        <div className="flex justify-end gap-2">
+                          <Button size="sm" variant="secondary" onClick={() => navigate(`/assets/${a.id}`)}>
+                            Open Profile
+                          </Button>
+                          {hasPermission('assets', 'delete') ? (
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              onClick={() => {
+                                setArchiveError('');
+                                setArchiveTarget({id: a.id, name: a.name});
+                              }}
+                            >
+                              Archive
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -180,7 +220,10 @@ export const AssetsPage: React.FC = () => {
 
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setCreateError('');
+        }}
         title="Register Equipment Asset"
         subtitle="Link a new serialized machine to a customer service location."
       >
@@ -243,6 +286,7 @@ export const AssetsPage: React.FC = () => {
           <label className="flex flex-col gap-1.5">
             <span className="text-label-md text-on-surface">Customer *</span>
             <select
+              required
               value={customerId}
               onChange={(e) => {
                 setCustomerId(e.target.value);
@@ -260,6 +304,7 @@ export const AssetsPage: React.FC = () => {
           <label className="flex flex-col gap-1.5">
             <span className="text-label-md text-on-surface">Location *</span>
             <select
+              required
               value={locationId || customerLocs[0]?.id || ''}
               onChange={(e) => setLocationId(e.target.value)}
               className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface"
@@ -287,6 +332,32 @@ export const AssetsPage: React.FC = () => {
           </Button>
           <Button type="submit" form="create-asset-form" variant="primary">
             Register Asset
+          </Button>
+        </div>
+        {createError ? (
+          <p role="alert" className="mt-3 text-body-sm text-danger">
+            {createError}
+          </p>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={archiveTarget !== null}
+        onClose={() => setArchiveTarget(null)}
+        title="Archive Asset"
+        subtitle={`Archive ${archiveTarget?.name ?? 'this asset'}? It will be removed from active equipment lists.`}
+      >
+        {archiveError ? (
+          <div className="mb-4 p-3 rounded-sm bg-danger-container text-on-danger-container text-body-sm">
+            {archiveError}
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setArchiveTarget(null)}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => void handleArchive()}>
+            Archive Asset
           </Button>
         </div>
       </Modal>
