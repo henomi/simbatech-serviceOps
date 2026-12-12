@@ -111,7 +111,6 @@ import {
 import {
   BackendWorkOrderAttachment,
   CreateWorkOrderInput,
-  addWorkOrderAssignment,
   addWorkOrderAttachment as addWorkOrderAttachmentRequest,
   archiveWorkOrder as archiveWorkOrderRequest,
   createWorkOrder as createWorkOrderRequest,
@@ -127,6 +126,18 @@ import {
   updateWorkOrderStatus as updateWorkOrderStatusRequest,
 } from '../api/workOrders';
 import {listTechnicians, mapBackendTechnician} from '../api/technicians';
+import {
+  addFieldNote as addFieldNoteRequest,
+  completeFieldWork as completeFieldWorkRequest,
+  pauseFieldWork as pauseFieldWorkRequest,
+  recordFieldPart as recordFieldPartRequest,
+  resumeFieldWork as resumeFieldWorkRequest,
+  startFieldWork as startFieldWorkRequest,
+  submitCustomerSignature as submitCustomerSignatureRequest,
+  submitFieldChecklist as submitFieldChecklistRequest,
+  uploadFieldPhoto as uploadFieldPhotoRequest,
+} from '../api/fieldOperations';
+import {createSchedule} from '../api/schedules';
 
 export interface DispatchConflictCheck {
   hasConflict: boolean;
@@ -168,6 +179,12 @@ interface AppDataContextValue {
   ) => Promise<WorkOrder | null>;
   createWorkOrder: (input: CreateWorkOrderInput) => Promise<WorkOrder>;
   updateWorkOrderStatus: (woId: string, status: WorkOrderStatus, reason?: string) => Promise<void>;
+  startFieldWork: (woId: string) => Promise<void>;
+  pauseFieldWork: (woId: string) => Promise<void>;
+  resumeFieldWork: (woId: string) => Promise<void>;
+  completeFieldWork: (woId: string) => Promise<void>;
+  uploadFieldPhoto: (woId: string, file: File) => Promise<void>;
+  submitCustomerSignature: (woId: string, input: {customerName: string; signature: string; acknowledged: boolean}) => Promise<void>;
   getWorkOrder: (woId: string) => Promise<WorkOrder>;
   updateWorkOrderPriority: (woId: string, priority: PriorityLevel) => Promise<void>;
   archiveWorkOrder: (woId: string) => Promise<void>;
@@ -845,6 +862,43 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     recordAuditEvent('WORK_ORDER_STATUS_UPDATE', 'WorkOrder', woId, existing.status, status);
   };
 
+  const startFieldWork: AppDataContextValue['startFieldWork'] = async (woId) => {
+    if (!accessToken) return updateWorkOrderStatus(woId, 'In Progress');
+    const updated = mapBackendWorkOrder(await startFieldWorkRequest(accessToken, woId));
+    setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+  };
+
+  const pauseFieldWork: AppDataContextValue['pauseFieldWork'] = async (woId) => {
+    if (!accessToken) return updateWorkOrderStatus(woId, 'On Hold');
+    const updated = mapBackendWorkOrder(await pauseFieldWorkRequest(accessToken, woId));
+    setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+  };
+
+  const resumeFieldWork: AppDataContextValue['resumeFieldWork'] = async (woId) => {
+    if (!accessToken) return updateWorkOrderStatus(woId, 'In Progress');
+    const updated = mapBackendWorkOrder(await resumeFieldWorkRequest(accessToken, woId));
+    setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+  };
+
+  const completeFieldWork: AppDataContextValue['completeFieldWork'] = async (woId) => {
+    if (!accessToken) return updateWorkOrderStatus(woId, 'Completed');
+    const updated = mapBackendWorkOrder(await completeFieldWorkRequest(accessToken, woId));
+    setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+  };
+
+  const uploadFieldPhoto: AppDataContextValue['uploadFieldPhoto'] = async (woId, file) => {
+    if (!accessToken) return;
+    await uploadFieldPhotoRequest(accessToken, woId, file);
+    const updated = mapBackendWorkOrder(await getWorkOrderRequest(accessToken, woId));
+    setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+  };
+
+  const submitCustomerSignature: AppDataContextValue['submitCustomerSignature'] = async (woId, input) => {
+    if (!accessToken) return;
+    const updated = mapBackendWorkOrder(await submitCustomerSignatureRequest(accessToken, woId, input));
+    setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
+  };
+
   const updateWorkOrderPriority: AppDataContextValue['updateWorkOrderPriority'] = async (woId, priority) => {
     const existing = await findWorkOrder(woId);
     if (!existing) throw new Error('Work order not found.');
@@ -956,14 +1010,16 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     const existing = await findWorkOrder(woId);
     if (!tech || !existing) throw new Error('Work order or technician not found.');
     if (accessToken) {
-      await addWorkOrderAssignment(accessToken, woId, techId);
+      await createSchedule(accessToken, {
+        workOrderId: woId,
+        technicianId: techId,
+        teamId: tech.teamId,
+        scheduledDate,
+        startTime: scheduledStart,
+        endTime: scheduledEnd,
+      });
       const updated = mapBackendWorkOrder(
-        await updateWorkOrderRequest(accessToken, woId, {
-          assignedTeamId: tech.teamId,
-          scheduledDate,
-          scheduledStart,
-          estimatedDurationHours: Math.max(0.01, (toMinutes(scheduledEnd) - toMinutes(scheduledStart)) / 60),
-        }),
+        await getWorkOrderRequest(accessToken, woId),
       );
       setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
       recordAuditEvent('DISPATCH_ASSIGN_WO', 'WorkOrder', woId, existing.assignedTechId ?? 'Unassigned', tech.name);
@@ -1021,14 +1077,7 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     const existing = await findWorkOrder(woId);
     if (!existing) throw new Error('Work order not found.');
     if (accessToken) {
-      const updated = mapBackendWorkOrder(await updateWorkOrderRequest(accessToken, woId, {
-        workLogs: [...existing.workLogs, {
-          id: `WL-${Date.now()}`,
-          timestamp: new Date().toTimeString().slice(0, 5),
-          note: note.trim(),
-          author: actorName,
-        }],
-      }));
+      const updated = mapBackendWorkOrder(await addFieldNoteRequest(accessToken, woId, note.trim()));
       setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
       return;
     }
@@ -1059,7 +1108,7 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
       item.id === checklistId ? {...item, checked: !item.checked} : item,
     );
     if (accessToken) {
-      const updated = mapBackendWorkOrder(await updateWorkOrderRequest(accessToken, woId, {checklist}));
+      const updated = mapBackendWorkOrder(await submitFieldChecklistRequest(accessToken, woId, checklist));
       setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
       return;
     }
@@ -1082,7 +1131,7 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
     if (!existing) throw new Error('Work order not found.');
     const partsUsed = [...existing.partsUsed, {id: `PU-${Date.now()}`, ...part}];
     if (accessToken) {
-      const updated = mapBackendWorkOrder(await updateWorkOrderRequest(accessToken, woId, {partsUsed}));
+      const updated = mapBackendWorkOrder(await recordFieldPartRequest(accessToken, woId, part));
       setWorkOrders((prev) => prev.map((item) => (item.id === woId ? updated : item)));
       return;
     }
@@ -1568,6 +1617,12 @@ export const AppDataProvider: React.FC<{children: React.ReactNode}> = ({children
         convertRequestToWorkOrder,
         createWorkOrder,
         updateWorkOrderStatus,
+        startFieldWork,
+        pauseFieldWork,
+        resumeFieldWork,
+        completeFieldWork,
+        uploadFieldPhoto,
+        submitCustomerSignature,
         getWorkOrder,
         updateWorkOrderPriority,
         archiveWorkOrder,

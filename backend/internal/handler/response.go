@@ -104,6 +104,12 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		writeError(w, http.StatusNotFound, "technician_not_found", "technician not found", nil)
 	case errors.Is(err, domain.ErrTechnicianExists):
 		writeError(w, http.StatusConflict, "technician_exists", "technician profile already exists", nil)
+	case errors.Is(err, domain.ErrScheduleNotFound):
+		writeError(w, http.StatusNotFound, "schedule_not_found", "schedule not found", nil)
+	case errors.Is(err, domain.ErrScheduleConflict):
+		writeError(w, http.StatusConflict, "schedule_conflict", "technician has a conflicting schedule", nil)
+	case errors.Is(err, domain.ErrScheduleWorkOrder):
+		writeError(w, http.StatusConflict, "schedule_work_order", "work order cannot be scheduled", nil)
 	case errors.Is(err, domain.ErrAssetSerialNumberExists):
 		writeError(w, http.StatusConflict, "asset_serial_number_exists", "an asset with this serial number already exists", nil)
 	case errors.Is(err, domain.ErrTenantInactive):

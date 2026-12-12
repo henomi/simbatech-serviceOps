@@ -41,6 +41,7 @@ func main() {
 		requestRepo    repository.ServiceRequestRepository
 		workOrderRepo  repository.WorkOrderRepository
 		technicianRepo repository.TechnicianRepository
+		scheduleRepo   repository.ScheduleRepository
 		dbPinger       handler.DBPinger
 	)
 
@@ -65,6 +66,7 @@ func main() {
 		workOrderRepo = postgres.NewWorkOrderPostgresRepository(pool)
 		requestRepo = postgres.NewServiceRequestPostgresRepository(pool)
 		technicianRepo = postgres.NewTechnicianPostgresRepository(pool)
+		scheduleRepo = postgres.NewSchedulePostgresRepository(pool)
 		dbPinger = pool
 		logger.Info("connected to PostgreSQL and applied migrations")
 	} else {
@@ -87,6 +89,7 @@ func main() {
 		workOrderRepo = memWorkOrderRepo
 		requestRepo = memRequestRepo
 		technicianRepo = memory.NewTechnicianMemoryRepository()
+		scheduleRepo = memory.NewScheduleMemoryRepository(memWorkOrderRepo)
 		logger.Warn("DATABASE_URL not set; using in-memory repository (non-persistent, development only)")
 	}
 
@@ -109,6 +112,8 @@ func main() {
 	serviceRequestSvc := service.NewServiceRequestService(requestRepo, customerRepo, locationRepo, assetRepo)
 	workOrderSvc := service.NewWorkOrderService(workOrderRepo, customerRepo, locationRepo, assetRepo)
 	technicianSvc := service.NewTechnicianService(technicianRepo, authRepo, workOrderRepo)
+	scheduleSvc := service.NewScheduleService(scheduleRepo, workOrderRepo, technicianRepo)
+	fieldOperationSvc := service.NewFieldOperationService(workOrderSvc, workOrderRepo)
 
 	authHandler := handler.NewAuthHandler(authSvc, logger, cfg.RefreshTokenTTL, cfg.CookieSecure)
 	tenantHandler := handler.NewTenantHandler(tenantSvc, logger)
@@ -119,9 +124,11 @@ func main() {
 	serviceRequestHandler := handler.NewServiceRequestHandler(serviceRequestSvc, logger)
 	workOrderHandler := handler.NewWorkOrderHandler(workOrderSvc, logger)
 	technicianHandler := handler.NewTechnicianHandler(technicianSvc, logger)
+	scheduleHandler := handler.NewScheduleHandler(scheduleSvc, logger)
+	fieldOperationHandler := handler.NewFieldOperationHandler(fieldOperationSvc, logger)
 	healthHandler := handler.NewHealthHandler(dbPinger)
 
-	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, assetHandler, serviceRequestHandler, workOrderHandler, technicianHandler, healthHandler, cfg.CORSOrigins, logger)
+	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, assetHandler, serviceRequestHandler, workOrderHandler, technicianHandler, scheduleHandler, fieldOperationHandler, healthHandler, cfg.CORSOrigins, logger)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

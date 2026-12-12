@@ -7,7 +7,17 @@ import {Button, Card, PriorityBadge, StatusBadge} from '../../components/ui/Prim
 
 export const TechnicianWorkOrderDetailPage: React.FC = () => {
   const {accessToken} = useAuth();
-  const {workOrders, customers, locations, assets, updateWorkOrderStatus, getWorkOrder} = useAppData();
+  const {
+    workOrders,
+    customers,
+    locations,
+    assets,
+    startFieldWork,
+    pauseFieldWork,
+    resumeFieldWork,
+    completeFieldWork,
+    getWorkOrder,
+  } = useAppData();
   const {params, navigate} = useRouter();
 
   const wo = workOrders.find((w) => w.id === params.id);
@@ -105,11 +115,18 @@ export const TechnicianWorkOrderDetailPage: React.FC = () => {
           variant="primary"
           className="flex-1 justify-center py-2.5"
           onClick={async () => {
-            if (wo.status === 'Assigned' || wo.status === 'Accepted') {
+            if (['Assigned', 'Accepted', 'Scheduled'].includes(wo.status)) {
               try {
-                await updateWorkOrderStatus(wo.id, 'In Progress');
+                await startFieldWork(wo.id);
               } catch (error) {
                 setActionError(error instanceof Error ? error.message : 'Unable to start work order.');
+                return;
+              }
+            } else if (wo.status === 'On Hold') {
+              try {
+                await resumeFieldWork(wo.id);
+              } catch (error) {
+                setActionError(error instanceof Error ? error.message : 'Unable to resume work order.');
                 return;
               }
             }
@@ -117,8 +134,26 @@ export const TechnicianWorkOrderDetailPage: React.FC = () => {
           }}
         >
           <Play className="w-4 h-4" />
-          Open Work Execution & Field Report
+          {wo.status === 'On Hold' ? 'Resume Work' : 'Open Work Execution & Field Report'}
         </Button>
+        {wo.status === 'In Progress' ? (
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => pauseFieldWork(wo.id).catch((error: unknown) =>
+                setActionError(error instanceof Error ? error.message : 'Unable to pause work order.'))}
+            >
+              Pause Work
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => completeFieldWork(wo.id).catch((error: unknown) =>
+                setActionError(error instanceof Error ? error.message : 'Unable to complete work order.'))}
+            >
+              Complete Work
+            </Button>
+          </>
+        ) : null}
       </div>
     </div>
   );

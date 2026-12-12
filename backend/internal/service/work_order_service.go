@@ -553,6 +553,32 @@ func (s *WorkOrderService) AddAttachment(
 	fileName, declaredContentType string,
 	content []byte,
 ) (domain.WorkOrderAttachment, error) {
+	return s.addAttachment(ctx, actor, workOrderID, fileName, declaredContentType, content, nil)
+}
+
+func (s *WorkOrderService) AddAttachmentWithEvent(
+	ctx context.Context,
+	actor AccessClaims,
+	workOrderID uuid.UUID,
+	fileName, declaredContentType string,
+	content []byte,
+	action, note, tone string,
+) (domain.WorkOrderAttachment, error) {
+	event := &domain.ServiceRequestEvent{
+		ID: uuid.New(), Timestamp: s.now().UTC(), ActorName: actor.Email, ActorRole: actor.Role,
+		Action: action, Note: note, Tone: tone,
+	}
+	return s.addAttachment(ctx, actor, workOrderID, fileName, declaredContentType, content, event)
+}
+
+func (s *WorkOrderService) addAttachment(
+	ctx context.Context,
+	actor AccessClaims,
+	workOrderID uuid.UUID,
+	fileName, declaredContentType string,
+	content []byte,
+	event *domain.ServiceRequestEvent,
+) (domain.WorkOrderAttachment, error) {
 	workOrder, err := s.getScoped(ctx, actor, workOrderID)
 	if err != nil {
 		return domain.WorkOrderAttachment{}, err
@@ -572,11 +598,16 @@ func (s *WorkOrderService) AddAttachment(
 		return domain.WorkOrderAttachment{}, invalidWorkOrderField("file", "file type is not supported or does not match its content")
 	}
 	now := s.now().UTC()
-	attachment, err := s.repo.AddWorkOrderAttachment(ctx, domain.WorkOrderAttachment{
+	attachment := domain.WorkOrderAttachment{
 		ID: uuid.New(), CompanyID: workOrder.CompanyID, WorkOrderID: workOrderID,
 		FileName: fileName, ContentType: detected, SizeBytes: int64(len(content)),
 		UploadedBy: actor.Email, UploadedAt: now, Content: append([]byte(nil), content...),
-	})
+	}
+	if event != nil {
+		attachment, err = s.repo.AddWorkOrderAttachmentWithEvent(ctx, attachment, *event)
+	} else {
+		attachment, err = s.repo.AddWorkOrderAttachment(ctx, attachment)
+	}
 	if err != nil {
 		return domain.WorkOrderAttachment{}, err
 	}

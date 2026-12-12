@@ -14,6 +14,8 @@ export const TechnicianExecutionPage: React.FC = () => {
     addWorkLog,
     toggleWorkOrderChecklist,
     addWorkOrderPart,
+    uploadFieldPhoto,
+    submitCustomerSignature,
     submitServiceReport,
   } = useAppData();
   const {params, navigate} = useRouter();
@@ -32,8 +34,9 @@ export const TechnicianExecutionPage: React.FC = () => {
   );
   const [laborHours, setLaborHours] = useState(2);
   const [customerRepName, setCustomerRepName] = useState(cust?.primaryContact ?? 'Yosef Mengistu');
+  const [customerSignature, setCustomerSignature] = useState('');
   const [customerAck, setCustomerAck] = useState(true);
-  const [photosCount, setPhotosCount] = useState(2);
+  const [photosCount, setPhotosCount] = useState(0);
 
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [logNote, setLogNote] = useState('');
@@ -63,8 +66,18 @@ export const TechnicianExecutionPage: React.FC = () => {
     );
   }
 
-  const handleSubmitReport = (e: React.FormEvent) => {
+  const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
+    try {
+      await submitCustomerSignature(wo.id, {
+        customerName: customerRepName,
+        signature: customerSignature,
+        acknowledged: customerAck,
+      });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to submit customer signature.');
+      return;
+    }
     const report = submitServiceReport({
       workOrderId: wo.id,
       diagnosis,
@@ -238,12 +251,21 @@ export const TechnicianExecutionPage: React.FC = () => {
               <span>Attach Site Photos ({photosCount} attached)</span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/webp"
                 multiple
                 className="sr-only"
-                onChange={(e) => {
-                  const count = e.target.files?.length ?? 0;
-                  if (count > 0) setPhotosCount((prev) => prev + count);
+                onChange={async (e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  try {
+                    for (const file of files) {
+                      await uploadFieldPhoto(wo.id, file);
+                      setPhotosCount((prev) => prev + 1);
+                    }
+                  } catch (error) {
+                    setActionError(error instanceof Error ? error.message : 'Unable to upload job photo.');
+                  } finally {
+                    e.target.value = '';
+                  }
                 }}
               />
             </label>
@@ -259,6 +281,16 @@ export const TechnicianExecutionPage: React.FC = () => {
                 required
                 value={customerRepName}
                 onChange={(e) => setCustomerRepName(e.target.value)}
+                className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-label-md text-on-surface">Customer Signature (type full name) *</span>
+              <input
+                type="text"
+                required
+                value={customerSignature}
+                onChange={(e) => setCustomerSignature(e.target.value)}
                 className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface"
               />
             </label>

@@ -19,5 +19,6 @@ type WorkOrderRepository interface {
 	ListWorkOrderAssignments(context.Context, *uuid.UUID, uuid.UUID) ([]domain.WorkOrderAssignment, error)
 	RemoveWorkOrderAssignment(context.Context, *uuid.UUID, uuid.UUID, uuid.UUID) error
 	AddWorkOrderAttachment(context.Context, domain.WorkOrderAttachment) (domain.WorkOrderAttachment, error)
+	AddWorkOrderAttachmentWithEvent(context.Context, domain.WorkOrderAttachment, domain.ServiceRequestEvent) (domain.WorkOrderAttachment, error)
 	ListWorkOrderAttachments(context.Context, *uuid.UUID, uuid.UUID) ([]domain.WorkOrderAttachment, error)
 }

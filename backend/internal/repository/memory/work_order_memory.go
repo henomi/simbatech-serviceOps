@@ -235,6 +235,25 @@ func (r *WorkOrderMemoryRepository) AddWorkOrderAttachment(
 	return cloneAttachment(attachment), nil
 }
 
+func (r *WorkOrderMemoryRepository) AddWorkOrderAttachmentWithEvent(
+	_ context.Context,
+	attachment domain.WorkOrderAttachment,
+	event domain.ServiceRequestEvent,
+) (domain.WorkOrderAttachment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	workOrder, ok := r.workOrders[attachment.WorkOrderID]
+	if !ok || workOrder.ArchivedAt != nil || workOrder.CompanyID != attachment.CompanyID {
+		return domain.WorkOrderAttachment{}, domain.ErrWorkOrderNotFound
+	}
+	attachment.Content = append([]byte(nil), attachment.Content...)
+	r.attachments[attachment.WorkOrderID] = append(r.attachments[attachment.WorkOrderID], attachment)
+	workOrder.Timeline = append(workOrder.Timeline, event)
+	workOrder.UpdatedAt = event.Timestamp
+	r.workOrders[attachment.WorkOrderID] = workOrder
+	return cloneAttachment(attachment), nil
+}
+
 func (r *WorkOrderMemoryRepository) ListWorkOrderAttachments(
 	_ context.Context,
 	companyID *uuid.UUID,

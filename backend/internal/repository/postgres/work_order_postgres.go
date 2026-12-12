@@ -452,6 +452,48 @@ func (r *WorkOrderPostgresRepository) AddWorkOrderAttachment(ctx context.Context
 	return attachment, nil
 }
 
+func (r *WorkOrderPostgresRepository) AddWorkOrderAttachmentWithEvent(
+	ctx context.Context,
+	attachment domain.WorkOrderAttachment,
+	event domain.ServiceRequestEvent,
+) (domain.WorkOrderAttachment, error) {
+	eventJSON, err := json.Marshal([]domain.ServiceRequestEvent{event})
+	if err != nil {
+		return domain.WorkOrderAttachment{}, fmt.Errorf("encode work order attachment event: %w", err)
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.WorkOrderAttachment{}, fmt.Errorf("begin add work order attachment: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `
+		INSERT INTO work_order_attachments (
+			id, company_id, work_order_id, file_name, content_type, size_bytes, uploaded_by, uploaded_at, content
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		attachment.ID, attachment.CompanyID, attachment.WorkOrderID, attachment.FileName, attachment.ContentType,
+		attachment.SizeBytes, attachment.UploadedBy, attachment.UploadedAt, attachment.Content,
+	)
+	if err != nil {
+		return domain.WorkOrderAttachment{}, fmt.Errorf("add work order attachment: %w", err)
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE work_orders
+		SET timeline=COALESCE(timeline, '[]'::jsonb) || $3::jsonb, updated_at=$4
+		WHERE id=$1 AND company_id=$2 AND archived_at IS NULL`,
+		attachment.WorkOrderID, attachment.CompanyID, eventJSON, event.Timestamp,
+	)
+	if err != nil {
+		return domain.WorkOrderAttachment{}, fmt.Errorf("append work order attachment event: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.WorkOrderAttachment{}, domain.ErrWorkOrderNotFound
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.WorkOrderAttachment{}, fmt.Errorf("commit work order attachment: %w", err)
+	}
+	return attachment, nil
+}
+
 func (r *WorkOrderPostgresRepository) ListWorkOrderAttachments(
 	ctx context.Context,
 	companyID *uuid.UUID,

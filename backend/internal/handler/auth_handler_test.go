@@ -69,7 +69,7 @@ func setupTestServer() (http.Handler, *testNotifier) {
 	serviceRequestHandler := handler.NewServiceRequestHandler(serviceRequestSvc, logger)
 	workOrderHandler := handler.NewWorkOrderHandler(workOrderSvc, logger)
 	healthHandler := handler.NewHealthHandler(nil)
-	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, assetHandler, serviceRequestHandler, workOrderHandler, nil, healthHandler, []string{"http://localhost:5173"}, logger)
+	router := server.NewRouter(authSvc, authHandler, tenantHandler, userHandler, customerHandler, locationHandler, assetHandler, serviceRequestHandler, workOrderHandler, nil, nil, nil, healthHandler, []string{"http://localhost:5173"}, logger)
 	return router, notifier
 }
 

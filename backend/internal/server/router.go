@@ -21,6 +21,8 @@ func NewRouter(
 	serviceRequestHandler *handler.ServiceRequestHandler,
 	workOrderHandler *handler.WorkOrderHandler,
 	technicianHandler *handler.TechnicianHandler,
+	scheduleHandler *handler.ScheduleHandler,
+	fieldOperationHandler *handler.FieldOperationHandler,
 	healthHandler *handler.HealthHandler,
 	corsOrigins []string,
 	logger *slog.Logger,
@@ -123,6 +125,27 @@ func NewRouter(
 		mux.Handle("PUT /api/v1/technicians/{id}/availability", authenticate(http.HandlerFunc(technicianHandler.UpdateAvailability)))
 		mux.Handle("GET /api/v1/technicians/{id}/performance", authenticate(http.HandlerFunc(technicianHandler.GetPerformance)))
 		mux.Handle("PATCH /api/v1/technicians/{id}/location", authenticate(http.HandlerFunc(technicianHandler.UpdateLocation)))
+	}
+	if scheduleHandler != nil {
+		mux.Handle("POST /api/v1/schedules", authenticate(http.HandlerFunc(scheduleHandler.CreateSchedule)))
+		mux.Handle("GET /api/v1/schedules", authenticate(http.HandlerFunc(scheduleHandler.ListSchedules)))
+		mux.Handle("GET /api/v1/schedules/calendar", authenticate(http.HandlerFunc(scheduleHandler.Calendar)))
+		mux.Handle("GET /api/v1/schedules/dispatch-board", authenticate(http.HandlerFunc(scheduleHandler.DispatchBoard)))
+		mux.Handle("GET /api/v1/schedules/available-technicians", authenticate(http.HandlerFunc(scheduleHandler.AvailableTechnicians)))
+		mux.Handle("GET /api/v1/schedules/{id}", authenticate(http.HandlerFunc(scheduleHandler.GetSchedule)))
+		mux.Handle("PATCH /api/v1/schedules/{id}", authenticate(http.HandlerFunc(scheduleHandler.UpdateSchedule)))
+		mux.Handle("DELETE /api/v1/schedules/{id}", authenticate(http.HandlerFunc(scheduleHandler.CancelSchedule)))
+	}
+	if fieldOperationHandler != nil {
+		mux.Handle("POST /api/v1/field-operations/{workOrderId}/start", authenticate(http.HandlerFunc(fieldOperationHandler.Start)))
+		mux.Handle("POST /api/v1/field-operations/{workOrderId}/pause", authenticate(http.HandlerFunc(fieldOperationHandler.Pause)))
+		mux.Handle("POST /api/v1/field-operations/{workOrderId}/resume", authenticate(http.HandlerFunc(fieldOperationHandler.Resume)))
+		mux.Handle("POST /api/v1/field-operations/{workOrderId}/complete", authenticate(http.HandlerFunc(fieldOperationHandler.Complete)))
+		mux.Handle("POST /api/v1/field-operations/{workOrderId}/notes", authenticate(http.HandlerFunc(fieldOperationHandler.AddNote)))
+		mux.Handle("POST /api/v1/field-operations/{workOrderId}/checklists", authenticate(http.HandlerFunc(fieldOperationHandler.SubmitChecklist)))
+		mux.Handle("POST /api/v1/field-operations/{workOrderId}/photos", authenticate(http.HandlerFunc(fieldOperationHandler.UploadPhoto)))
+		mux.Handle("POST /api/v1/field-operations/{workOrderId}/parts", authenticate(http.HandlerFunc(fieldOperationHandler.RecordPart)))
+		mux.Handle("POST /api/v1/field-operations/{workOrderId}/signatures", authenticate(http.HandlerFunc(fieldOperationHandler.SubmitSignature)))
 	}
 
 	var root http.Handler = mux

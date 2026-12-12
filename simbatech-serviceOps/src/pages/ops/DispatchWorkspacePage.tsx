@@ -1,9 +1,12 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {AlertTriangle, Calendar, CheckCircle2, MapPin, ShieldAlert, UserCheck} from 'lucide-react';
+import {useAuth} from '../../context/AuthContext';
 import {useAppData} from '../../context/AppDataContext';
 import {useRouter} from '../../context/RouterContext';
 import {WorkOrder} from '../../types/domain';
 import {Button, Card, Modal, PriorityBadge, StatusBadge} from '../../components/ui/Primitives';
+import {BackendDispatchBoardItem, getAvailableTechnicians, getDispatchBoard} from '../../api/schedules';
+import {mapBackendTechnician} from '../../api/technicians';
 
 function addHours(start: string, hours: number): string {
   const [h, m] = start.split(':').map(Number);
@@ -11,16 +14,83 @@ function addHours(start: string, hours: number): string {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
+function localISODate(): string {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 export const DispatchWorkspacePage: React.FC = () => {
+  const {accessToken} = useAuth();
   const {workOrders, technicians, customers, locations, checkDispatchConflicts, assignWorkOrder} = useAppData();
   const {navigate} = useRouter();
 
-  const [selectedDate, setSelectedDate] = useState('2026-12-04');
+  const [selectedDate, setSelectedDate] = useState(localISODate);
   const [assignModalWo, setAssignModalWo] = useState<WorkOrder | null>(null);
   const [targetTechId, setTargetTechId] = useState(technicians[0]?.id ?? '');
-  const [targetDate, setTargetDate] = useState('2026-12-04');
+  const [targetDate, setTargetDate] = useState(localISODate);
   const [targetStart, setTargetStart] = useState('14:30');
   const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [board, setBoard] = useState<BackendDispatchBoardItem[]>([]);
+  const [boardLoaded, setBoardLoaded] = useState(false);
+  const [boardRefresh, setBoardRefresh] = useState(0);
+  const [boardError, setBoardError] = useState('');
+  const [availableTechIds, setAvailableTechIds] = useState<string[] | null>(null);
+  const [availabilityError, setAvailabilityError] = useState('');
+
+  useEffect(() => {
+    if (!accessToken) {
+      setBoard([]);
+      setBoardLoaded(false);
+      setBoardError('');
+      return;
+    }
+    let active = true;
+    void getDispatchBoard(accessToken, selectedDate)
+      .then((response) => {
+        if (active) {
+          setBoard(response.dispatch_board);
+          setBoardLoaded(true);
+          setBoardError('');
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setBoardLoaded(true);
+          setBoardError(error instanceof Error ? error.message : 'Unable to load dispatch board.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, selectedDate, boardRefresh]);
+
+  useEffect(() => {
+    if (!accessToken || !assignModalWo) {
+      setAvailableTechIds(null);
+      setAvailabilityError('');
+      return;
+    }
+    let active = true;
+    setAvailableTechIds(null);
+    setAvailabilityError('');
+    void getAvailableTechnicians(
+      accessToken,
+      targetDate,
+      targetStart,
+      addHours(targetStart, assignModalWo.estimatedDurationHours),
+    )
+      .then((response) => {
+        if (active) setAvailableTechIds(response.technicians.filter((item) => item.available).map((item) => item.technician.id));
+      })
+      .catch((error: unknown) => {
+        if (active) setAvailabilityError(error instanceof Error ? error.message : 'Unable to check technician availability.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, assignModalWo, targetDate, targetStart]);
 
   const unassignedWos = useMemo(
     () => workOrders.filter((w) => !w.assignedTechId && !['Closed', 'Cancelled'].includes(w.status)),
@@ -28,6 +98,9 @@ export const DispatchWorkspacePage: React.FC = () => {
   );
 
   const urgentUnassigned = unassignedWos.filter((w) => w.priority === 'Critical' || w.priority === 'High');
+  const boardTechnicians = accessToken && boardLoaded
+    ? board.map((item) => mapBackendTechnician(item.technician))
+    : technicians;
 
   const conflictEvaluation = useMemo(() => {
     if (!assignModalWo || !targetTechId) return {hasConflict: false, warnings: []};
@@ -54,6 +127,7 @@ export const DispatchWorkspacePage: React.FC = () => {
       await assignWorkOrder(assignModalWo.id, targetTechId, targetDate, targetStart, end);
       const techName = technicians.find((t) => t.id === targetTechId)?.name ?? 'Technician';
       setFeedbackMsg(`Assigned ${assignModalWo.id} to ${techName} on ${targetDate} (${targetStart}–${end}).`);
+      setBoardRefresh((refresh) => refresh + 1);
       setAssignModalWo(null);
     } catch (error) {
       setFeedbackMsg(error instanceof Error ? error.message : 'Unable to assign technician.');
@@ -183,13 +257,24 @@ export const DispatchWorkspacePage: React.FC = () => {
           </div>
 
           <div className="flex flex-col gap-3">
-            {technicians.map((tech) => {
-              const assignedJobs = workOrders.filter(
-                (w) =>
-                  w.assignedTechId === tech.id &&
-                  w.scheduledDate === selectedDate &&
-                  w.status !== 'Cancelled',
-              );
+            {boardError ? (
+              <p role="alert" className="text-body-sm text-danger">{boardError}</p>
+            ) : null}
+            {boardTechnicians.map((tech) => {
+              const schedules = board.find((item) => item.technician.id === tech.id)?.schedules ?? [];
+              const assignedJobs = accessToken
+                ? schedules.flatMap((schedule) => {
+                    const workOrder = workOrders.find((item) => item.id === schedule.work_order_id);
+                    return workOrder
+                      ? [{...workOrder, scheduledDate: schedule.scheduled_date, scheduledStart: schedule.start_time, scheduledEnd: schedule.end_time}]
+                      : [];
+                  })
+                : workOrders.filter(
+                    (w) =>
+                      w.assignedTechId === tech.id &&
+                      w.scheduledDate === selectedDate &&
+                      w.status !== 'Cancelled',
+                  );
               return (
                 <div
                   key={tech.id}
@@ -270,10 +355,11 @@ export const DispatchWorkspacePage: React.FC = () => {
               Cancel
             </Button>
             <Button
-              variant={conflictEvaluation.hasConflict ? 'danger' : 'primary'}
+              variant="primary"
               onClick={confirmAssignment}
+              disabled={Boolean(accessToken && (availableTechIds === null || availabilityError || !(availableTechIds ?? []).includes(targetTechId)))}
             >
-              {conflictEvaluation.hasConflict ? 'Override & Assign Anyway' : 'Confirm Assignment'}
+              Confirm Assignment
             </Button>
           </>
         }
@@ -286,7 +372,7 @@ export const DispatchWorkspacePage: React.FC = () => {
               onChange={(e) => setTargetTechId(e.target.value)}
               className="px-3 py-2 rounded-sm bg-surface border border-outline-strong text-body-md text-on-surface"
             >
-              {technicians.map((t) => (
+              {boardTechnicians.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} — {t.availability} ({t.skills[0]})
                 </option>
@@ -314,6 +400,16 @@ export const DispatchWorkspacePage: React.FC = () => {
               />
             </label>
           </div>
+
+          {availabilityError ? (
+            <p role="alert" className="text-body-sm text-danger">{availabilityError}</p>
+          ) : accessToken && availableTechIds === null ? (
+            <p className="text-body-sm text-on-surface-muted">Checking technician availability...</p>
+          ) : accessToken && availableTechIds !== null && !availableTechIds.includes(targetTechId) ? (
+            <p role="alert" className="text-body-sm text-danger">
+              Selected technician is not available for this time slot.
+            </p>
+          ) : null}
 
           {conflictEvaluation.hasConflict ? (
             <div className="p-3.5 rounded-sm bg-danger-container text-on-danger-container flex flex-col gap-1.5">
